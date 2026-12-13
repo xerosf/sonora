@@ -399,6 +399,7 @@ impl Comments {
             return;
         }
         self.wanted = wanted;
+        cx.notify();
         // a song chosen from its page is let go with the panel
         if !wanted {
             self.chosen = None;

@@ -887,7 +887,9 @@ impl Lyrics {
                 let current = this.finished(&id);
                 match answered {
                     Ok(answered) => {
-                        crate::Network::reached(cx);
+                        if answered.iter().any(|name| *name != LOCAL) {
+                            crate::Network::reached(cx);
+                        }
                         // Failed requests can leave old sheets in the cache that this ranking
                         // did not see.
                         let reusable = !this.reads_file(&id, cx)

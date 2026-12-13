@@ -1,10 +1,9 @@
-//! Asking every lyrics source at once and putting what comes back in order.
+//! Looking up lyrics and ranking the answers.
 
 use std::sync::Arc;
 
 use lyrics::romanize::{Romanizer, Scripts};
 use music::{LyricsHit, LyricsProvider, LyricsQuery};
-use tokio::task::JoinSet;
 
 /// Hits sent to a lookup, with the provider that has now answered. Hits held from an earlier
 /// lookup come with no provider.
@@ -65,53 +64,123 @@ pub fn awaits_better(
     pending.iter().any(|name| rank_in(priority, name) < place)
 }
 
-/// Asks every provider at once and sends each one's name and hits for the queried track as
-/// they arrive. A provider that fails sends its name with no hits, so the receiver knows it is
-/// done. Returns the providers that replied, leaving out any that failed.
+/// Reads the file before going online. The online source only supplies plain lyrics, so
+/// a usable, complete synced sheet already wins under either timing preference. Only sources
+/// that actually replied belong in the cache, even when their answer was empty.
 pub async fn gather(
-    providers: Vec<Arc<dyn LyricsProvider>>,
+    mut providers: Vec<Arc<dyn LyricsProvider>>,
     query: LyricsQuery,
     sender: tokio::sync::mpsc::UnboundedSender<Reply>,
 ) -> anyhow::Result<Vec<&'static str>> {
-    let mut tasks = JoinSet::new();
-    for provider in providers {
-        let query = query.clone();
-        tasks.spawn(async move {
-            let name = provider.name();
-            let found = provider
-                .search(&query)
-                .await
-                .inspect_err(|error| log::warn!("lyrics: {name} did not answer: {error:#}"))
-                .ok()
-                .map(|mut found| {
-                    // Hits for another track are dropped here, before the lookup holds and
-                    // copies them.
-                    found.retain(|hit| lyrics::matched(&query, hit));
-                    log::debug!(
-                        "lyrics: {name} returned {} matching answer(s) for {}",
-                        found.len(),
-                        query.title
-                    );
-                    found
-                });
-            (name, found)
-        });
-    }
+    providers.sort_by_key(|provider| provider.name() != lyrics::LOCAL);
     let mut answered = Vec::new();
-    while !tasks.is_empty() {
-        tokio::select! {
-            // Dropping the foreground lookup (including on a provider change) must also
-            // stop its network requests. Dropping this JoinSet aborts the remaining tasks.
+    for provider in providers {
+        let name = provider.name();
+        let result = tokio::select! {
+            biased;
             _ = sender.closed() => break,
-            found = tasks.join_next() => {
-                if let Some(Ok((name, found))) = found {
-                    if found.is_some() {
-                        answered.push(name);
-                    }
-                    sender.send((Some(name), found.unwrap_or_default())).ok();
-                }
+            result = provider.search(&query) => result,
+        };
+        let mut found = match result {
+            Ok(found) => {
+                answered.push(name);
+                found
             }
+            Err(error) => {
+                log::warn!("lyrics: {name} did not answer: {error:#}");
+                Vec::new()
+            }
+        };
+        found.retain(|hit| lyrics::matched(&query, hit));
+        log::debug!(
+            "lyrics: {name} returned {} matching answer(s) for {}",
+            found.len(),
+            query.title
+        );
+        let complete = name == lyrics::LOCAL
+            && found.iter().any(|hit| {
+                lyrics::eligible(&query, hit) && lyrics::best_kind(&query, &hit.lyrics, false)
+            });
+        if sender.send((Some(name), found)).is_err() || complete {
+            break;
         }
     }
     Ok(answered)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use music::Lyrics;
+
+    use super::*;
+
+    struct Source(&'static str, Option<Lyrics>);
+
+    #[async_trait]
+    impl LyricsProvider for Source {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        async fn search(&self, query: &LyricsQuery) -> anyhow::Result<Vec<LyricsHit>> {
+            let Some(sheet) = &self.1 else {
+                anyhow::bail!("unreadable file");
+            };
+            Ok(vec![lyrics::catalog::hit(self.0, query, sheet.clone())])
+        }
+    }
+
+    /// Register the remote source first to exercise lookup order independently of registration.
+    async fn lookup(sheet: Option<Lyrics>) -> (Vec<&'static str>, Vec<&'static str>) {
+        let query = LyricsQuery {
+            title: "Title".into(),
+            artist: "Artist".into(),
+            duration: Duration::from_secs(60),
+            ..Default::default()
+        };
+        let (sender, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let answered = gather(
+            vec![
+                Arc::new(Source("online", Some(lyrics::plain("online")))),
+                Arc::new(Source(lyrics::LOCAL, sheet)),
+            ],
+            query,
+            sender,
+        )
+        .await
+        .unwrap();
+        let mut queried = Vec::new();
+        while let Some((Some(source), _)) = replies.recv().await {
+            queried.push(source);
+        }
+        (queried, answered)
+    }
+
+    #[tokio::test]
+    async fn complete_local_timing_skips_the_online_lookup_and_cache_entry() {
+        let sheet = Lyrics::Synced {
+            lines: lyrics::lrc::parse("[00:00]Opening\n[00:55]Ending").into(),
+        };
+        let (queried, answered) = lookup(Some(sheet)).await;
+        assert_eq!(queried, [lyrics::LOCAL]);
+        assert_eq!(answered, [lyrics::LOCAL]);
+    }
+
+    #[tokio::test]
+    async fn incomplete_or_failed_files_still_try_online() {
+        let short = Lyrics::Synced {
+            lines: lyrics::lrc::parse("[00:00]Opening\n[00:05]Verse").into(),
+        };
+        for sheet in [short, lyrics::plain("plain"), lyrics::plain("")] {
+            let (queried, answered) = lookup(Some(sheet)).await;
+            assert_eq!(queried, [lyrics::LOCAL, "online"]);
+            assert_eq!(answered, queried);
+        }
+        let (queried, answered) = lookup(None).await;
+        assert_eq!(queried, [lyrics::LOCAL, "online"]);
+        assert_eq!(answered, ["online"]);
+    }
 }

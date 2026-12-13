@@ -19,7 +19,7 @@ use i18n::t;
 use music::features::AccountPages;
 use music::{Comment, TrackId};
 use router::{Destination, Link as _};
-use state::{CommentsState, Playback, Shelf, Sonora};
+use state::{CommentsState, Playback, PlaybackState, Shelf, Sonora};
 use ui::{
     ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, FocusAfterFrame as _, Glass as _,
     Glowing as _, Input, Label, Perch, Scrollbar, Scroller, Skeleton, Sprung, Submit, Text,
@@ -51,8 +51,6 @@ const SHOWN: usize = 3;
 const REACH: f32 = 1. / 3.;
 /// How often playback is checked for the comments it passed.
 const BEAT: Duration = Duration::from_millis(150);
-/// How often the moment at the field's end is brought in line with playback.
-const MOMENT_BEAT: Duration = Duration::from_millis(250);
 /// A move further than this between two checks is a seek, which passes no comment.
 const JUMP: Duration = Duration::from_millis(1500);
 /// How long a seek to a comment's moment may take to land before the pops stop waiting on it.
@@ -105,7 +103,6 @@ pub(crate) struct Comments {
     composed: Rc<Cell<Pixels>>,
     /// The song the comments are of, so a reply in progress goes with the song it answers.
     track: Option<TrackId>,
-    _moment: gpui::Task<()>,
 }
 
 /// What the list asks of the panel around it.
@@ -185,6 +182,16 @@ impl Comments {
             cx.notify();
         })
         .detach();
+        // A draft follows the position reports the player already sends.
+        let ticks = Sonora::global(cx).playback.read(cx).ticks().clone();
+        cx.observe(&ticks, |this: &mut Self, _, cx| {
+            if Sonora::global(cx).comments.read(cx).wanted()
+                && !this.field.read(cx).text().is_empty()
+            {
+                this.show_moment(cx);
+            }
+        })
+        .detach();
         // the field rises over an island that comes under the panel
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
@@ -203,15 +210,6 @@ impl Comments {
             foot: None,
             composed: Rc::new(Cell::new(cx.theme().metrics.control)),
             track: thread.read(cx).track().cloned(),
-            // the field says where a comment written now lands, which moves as the song plays
-            _moment: cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(MOMENT_BEAT).await;
-                    if this.update(cx, |this, cx| this.show_moment(cx)).is_err() {
-                        break;
-                    }
-                }
-            }),
         }
     }
 
@@ -1483,22 +1481,21 @@ struct Pops {
     /// were worked out from.
     runs: Vec<usize>,
     ran: (usize, usize),
-    _beat: gpui::Task<()>,
+    beat: Option<gpui::Task<()>>,
 }
 
 impl EventEmitter<PopEvent> for Pops {}
 
 impl Pops {
     fn new(cx: &mut Context<Self>) -> Self {
-        let beat = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(BEAT).await;
-                if this.update(cx, |this, cx| this.check(cx)).is_err() {
-                    break;
-                }
-            }
-        });
-        Self {
+        let sonora = Sonora::global(cx);
+        let comments = sonora.comments.clone();
+        let playback = sonora.playback.clone();
+        cx.observe(&comments, |this: &mut Self, _, cx| this.follow(cx))
+            .detach();
+        cx.observe(&playback, |this: &mut Self, _, cx| this.follow(cx))
+            .detach();
+        let mut pops = Self {
             pops: Vec::new(),
             track: None,
             last: Duration::ZERO,
@@ -1511,7 +1508,34 @@ impl Pops {
             landing: None,
             runs: Vec::new(),
             ran: (0, 0),
-            _beat: beat,
+            beat: None,
+        };
+        pops.follow(cx);
+        pops
+    }
+
+    /// Only sample playback while timed comments can appear. Existing pops still need to
+    /// expire after pausing, including a timestamp clicked in a reply.
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        self.check(cx);
+        let sonora = Sonora::global(cx);
+        let thread = sonora.comments.read(cx);
+        let following = thread.wanted()
+            && thread.of_playing()
+            && *thread.state() == CommentsState::Ready
+            && !thread.timed().is_empty()
+            && matches!(sonora.playback.read(cx).state(), PlaybackState::Playing);
+        if !following && self.pops.is_empty() {
+            self.beat = None;
+        } else if self.beat.is_none() {
+            self.beat = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(BEAT).await;
+                    if this.update(cx, |this, cx| this.follow(cx)).is_err() {
+                        break;
+                    }
+                }
+            }));
         }
     }
 
@@ -1550,6 +1574,7 @@ impl Pops {
             self.put_up(comment, now);
         }
         self.landing = Some((at, now));
+        self.follow(cx);
         cx.notify();
     }
 

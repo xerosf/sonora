@@ -4145,6 +4145,7 @@ name = "logic"
 version = "0.53.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "deunicode",
  "fastrand",
  "futures",

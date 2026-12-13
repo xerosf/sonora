@@ -16,8 +16,8 @@ fn fills_content(width: Pixels) -> bool {
 /// session or Jam the listener is in, and the comments on the song playing.
 pub(crate) struct SidebarRight {
     aside: Entity<Aside>,
-    members: Entity<Members>,
-    comments: Entity<Comments>,
+    members: Option<Entity<Members>>,
+    comments: Option<Entity<Comments>>,
     settings: Entity<AppSettings>,
     width: Pixels,
     open: bool,
@@ -48,8 +48,6 @@ impl SidebarRight {
             tab => tab,
         };
         let aside = cx.new(|cx| Aside::new(queue, playback, shown, true, cx));
-        let members = cx.new(Members::new);
-        let comments = cx.new(Comments::new);
         cx.observe(&settings, |this, settings, cx| {
             if this.tab != SideTab::Lyrics || settings.read(cx).lyrics_enabled() {
                 return;
@@ -69,8 +67,8 @@ impl SidebarRight {
 
         let sidebar = Self {
             aside,
-            members,
-            comments,
+            members: None,
+            comments: None,
             settings,
             width,
             open,
@@ -245,8 +243,16 @@ impl Render for SidebarRight {
         let hidden = self.hidden(window, cx);
         let dissolving = theme.transparent && hidden > 0.;
         let tab = match self.tab {
-            SideTab::Members => self.members.clone().into_any_element(),
-            SideTab::Comments => self.comments.clone().into_any_element(),
+            SideTab::Members => self
+                .members
+                .get_or_insert_with(|| cx.new(Members::new))
+                .clone()
+                .into_any_element(),
+            SideTab::Comments => self
+                .comments
+                .get_or_insert_with(|| cx.new(Comments::new))
+                .clone()
+                .into_any_element(),
             _ if dissolving => self.aside.clone().into_any_element(),
             // The lyrics sheet redraws on its own while a song plays, which leaves the sidebar
             // and the workspace around it be.
