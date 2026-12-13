@@ -1256,7 +1256,7 @@ impl<S: TableSource> Render for TableHead<S> {
 struct Upcoming {
     count: usize,
     row_height: Pixels,
-    widths: Vec<Pixels>,
+    widths: Rc<[Pixels]>,
     revision: u64,
     generation: u64,
     epoch: u64,
@@ -2464,6 +2464,7 @@ impl<S: TableSource> TableState<S> {
             self.upcoming(
                 self.delegate.display_at(first)..self.delegate.display_at(last),
                 row_height,
+                widths,
                 cx,
             )
             .map(IntoElement::into_any_element),
@@ -2798,7 +2799,21 @@ impl<S: TableSource> TableState<S> {
     /// The thumbnail cells of the rows within `PREFETCH_REACH` of the drawn ones, laid out
     /// unseen so their covers are loading before they scroll in. None when the last of them
     /// found every cover ready and neither the rows nor the cover cache changed since.
-    fn upcoming(&self, drawn: Range<usize>, row_height: Pixels, cx: &mut App) -> Option<Prefetch> {
+    fn upcoming(
+        &self,
+        drawn: Range<usize>,
+        row_height: Pixels,
+        widths: Rc<[Pixels]>,
+        cx: &mut App,
+    ) -> Option<Prefetch> {
+        if !self
+            .delegate
+            .columns
+            .iter()
+            .any(|column| matches!(column.spec.width, Width::Thumb))
+        {
+            return None;
+        }
         let count = self.delegate.order.len();
         let reach = (self.viewport.height * PREFETCH_REACH / row_height)
             .ceil()
@@ -2808,9 +2823,7 @@ impl<S: TableSource> TableState<S> {
         let key = Upcoming {
             count,
             row_height,
-            widths: (0..self.delegate.columns.len())
-                .map(|ix| self.delegate.inner_width(ix))
-                .collect(),
+            widths,
             revision: self.delegate.revision(),
             generation: self.generation,
             epoch: artwork_epoch(),
@@ -2840,7 +2853,7 @@ impl<S: TableSource> TableState<S> {
                 }
                 let cell = Cell {
                     field: column.spec.field,
-                    width: self.delegate.inner_width(ix),
+                    width: key.widths[ix],
                     height: row_height,
                     align: column.spec.align,
                     display,

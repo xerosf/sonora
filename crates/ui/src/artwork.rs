@@ -94,8 +94,8 @@ thread_local! {
     /// Set when a cover laid out by `prefetch` was not ready yet, so its caller lays it out
     /// again on a later frame.
     static PREFETCH_MISSED: Cell<bool> = const { Cell::new(false) };
-    /// Moves whenever a cover lands in the cache or is condemned, so a prefetch that found
-    /// every cover ready holds only until the cache changes.
+    /// Only losing a cover can make a ready row need prefetching again. Loading an
+    /// unrelated cover leaves the ready rows of every table and deck intact.
     static EPOCH: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -517,6 +517,27 @@ impl Held {
         self.items.drain()
     }
 
+    /// Reuse the closest larger decode of the same shape. Limit the ratio so a thumbnail
+    /// never keeps a fullscreen texture alive. Edge zero asks for the unscaled original.
+    fn reusable(&self, resource: &Resource, edge: u32) -> Option<u32> {
+        let side = edge & !WIDE;
+        self.edges
+            .get(resource)?
+            .iter()
+            .copied()
+            .filter(|held| {
+                let size = held & !WIDE;
+                held & WIDE == edge & WIDE
+                    && size > side
+                    && size <= side * 2
+                    && self
+                        .items
+                        .get(&(resource.clone(), *held))
+                        .is_some_and(|cached| cached.value.is_ok())
+            })
+            .min()
+    }
+
     /// The edge of the largest decode of `resource` that loaded and can stand in for one at
     /// `edge`.
     fn stand_in(&self, resource: &Resource, edge: u32) -> Option<u32> {
@@ -631,7 +652,6 @@ impl ArtworkCache {
         }
         let value = decoded.map(|decoded| decoded.image);
         let bytes = value.as_ref().map_or(0, |image| image_bytes(image));
-        advance_epoch();
         self.held.insert(
             resource,
             Cached {
@@ -792,28 +812,29 @@ impl ArtworkCache {
         self.release(cx);
     }
 
-    /// The softened copy of the cover at `resource` and `edge`, once one is made.
-    fn prepared(&mut self, resource: &Resource, edge: u32, soft: bool) -> Option<Arc<RenderImage>> {
-        if !soft {
-            return None;
-        }
-        let soft = self.soft.get_mut(&(resource.clone(), edge))?;
-        soft.used = Instant::now();
-        Some(soft.image.clone())
-    }
-
-    /// Returns the image to draw, or none while a decoder thread prepares its softened copy.
-    fn prepare(
+    /// Resolves a visible cover in one cache update. Only a soft placeholder needs to
+    /// look up the blur or schedule more work after the sharp image has loaded.
+    fn visible(
         &mut self,
         resource: &Resource,
         edge: u32,
         soft: bool,
-        image: Arc<RenderImage>,
+        window: &mut Window,
         cx: &mut App,
-    ) -> Option<Arc<RenderImage>> {
+    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         if !soft {
-            return Some(image);
+            return self
+                .load_at(resource, edge, window, cx)
+                .or_else(|| self.stand_in(resource, edge).map(Ok));
         }
+        if let Some(ready) = self.soft.get_mut(&(resource.clone(), edge)) {
+            ready.used = Instant::now();
+            return Some(Ok(ready.image.clone()));
+        }
+        let image = match self.load_at(resource, edge, window, cx)? {
+            Ok(image) => image,
+            Err(error) => return Some(Err(error)),
+        };
         let key = (resource.clone(), edge);
         let job = self.softening.start(&key)?;
         let sharp = image.clone();
@@ -834,7 +855,6 @@ impl ArtworkCache {
         if !self.softening.finish(&key, job) {
             return;
         }
-        advance_epoch();
         match self.soft.len() >= SOFT_ITEMS {
             true => {
                 self.condemned_soft
@@ -982,6 +1002,15 @@ impl ArtworkCache {
             self.held.insert(key, cached);
             return Some(value);
         }
+        // Finish an already requested exact decode so it leaves the pending queue.
+        let pending = self.pending.contains_key(&key);
+        if !pending
+            && let Some(larger) = self.held.reusable(resource, edge)
+            && let Some(cached) = self.held.get_mut(&(resource.clone(), larger))
+        {
+            cached.used = Instant::now();
+            return Some(cached.value.clone());
+        }
         let viewport = window.viewport_size();
         let scale = window.scale_factor();
         let screen =
@@ -992,7 +1021,7 @@ impl ArtworkCache {
             true => PREFETCH_PENDING,
             false => MAX_PENDING,
         };
-        if !self.pending.contains_key(&key) && self.pending.len() >= room {
+        if !pending && self.pending.len() >= room {
             self.reap_pending(window, cx);
             if self.pending.len() >= room {
                 return None;
@@ -1186,7 +1215,7 @@ pub fn prefetch(mut element: AnyElement, window: &mut Window, cx: &mut App) -> b
     ready
 }
 
-/// Counts the changes to the cover cache. A prefetch that found every cover ready under one
+/// Counts evictions from the cover cache. A prefetch that found every cover ready under one
 /// count finds them ready again under the same count, so it can be left out until it moves.
 pub(crate) fn artwork_epoch() -> u64 {
     EPOCH.get()
@@ -1516,29 +1545,9 @@ impl RenderOnce for Artwork {
                 let source = ImageSource::Custom(Arc::new({
                     let cache = cache.clone();
                     move |window, cx| {
-                        if let Some(prepared) =
-                            cache.update(cx, |cache, _| cache.prepared(&resource, edge, soft))
-                        {
-                            return Some(Ok(prepared));
-                        }
-                        let Some(loaded) = cache
-                            .update(cx, |cache, cx| cache.load_at(&resource, edge, window, cx))
-                        else {
-                            return match soft {
-                                true => None,
-                                false => cache
-                                    .update(cx, |cache, _| cache.stand_in(&resource, edge))
-                                    .map(Ok),
-                            };
-                        };
-                        match loaded {
-                            Ok(image) => cache
-                                .update(cx, |cache, cx| {
-                                    cache.prepare(&resource, edge, soft, image, cx)
-                                })
-                                .map(Ok),
-                            Err(error) => Some(Err(error)),
-                        }
+                        cache.update(cx, |cache, cx| {
+                            cache.visible(&resource, edge, soft, window, cx)
+                        })
                     }
                 }));
                 refined(
@@ -1653,6 +1662,41 @@ pub fn marked(
 mod tests {
     use super::*;
     use image::{Delay, Rgba, codecs::gif::GifEncoder};
+
+    #[test]
+    fn thumbnails_reuse_only_nearby_successful_decodes_of_the_same_shape() {
+        let mut held = Held::default();
+        let cover = Resource::Path(Arc::from(Path::new("/album.png")));
+        let frame = Frame::new(RgbaImage::new(1, 1));
+        let image = Arc::new(RenderImage::new(vec![frame]));
+        for edge in [256, 192, WIDE | 128, 64] {
+            held.insert(
+                (cover.clone(), edge),
+                Cached {
+                    value: Ok(image.clone()),
+                    bytes: 4,
+                    used: Instant::now(),
+                },
+            );
+        }
+        assert_eq!(held.reusable(&cover, 128), Some(192));
+        assert_eq!(held.reusable(&cover, WIDE | 64), Some(WIDE | 128));
+        assert_eq!(held.reusable(&cover, 0), None);
+        assert_eq!(held.reusable(&cover, 64), None);
+        assert_eq!(held.reusable(&cover, 320), None);
+
+        held.remove(&(cover.clone(), 192));
+        assert_eq!(held.reusable(&cover, 128), Some(256));
+        held.insert(
+            (cover.clone(), 256),
+            Cached {
+                value: Err(ImageCacheError::Asset("unreadable cover".into())),
+                bytes: 0,
+                used: Instant::now(),
+            },
+        );
+        assert_eq!(held.reusable(&cover, 128), None);
+    }
 
     /// A blur the cache gave up on in a clear, landing after a new one for the same cover
     /// started, neither stores its copy nor takes the new job's place.
