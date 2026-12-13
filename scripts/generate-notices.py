@@ -16,7 +16,7 @@ PREAMBLE = """# Third-party licenses
 
 Sonora is licensed under the GNU General Public License v3.0 or later; the full
 text is in `COPYING`. The complete corresponding source is the tagged commit of
-<https://github.com/sonorahq/sonora> together with the dependency revisions
+<https://github.com/xerosf/sonora> together with the dependency revisions
 pinned in `Cargo.lock`.
 
 The binary embeds:
@@ -74,7 +74,11 @@ def notices(text):
 
 def link(crate):
     name = crate["name"]
-    url = crate.get("repository") or f"https://crates.io/crates/{name}"
+    manifest = Path(crate["manifest_path"])
+    if manifest.is_relative_to(ROOT / "crates"):
+        url = f"https://github.com/xerosf/sonora/tree/main/{manifest.parent.relative_to(ROOT)}"
+    else:
+        url = crate.get("repository") or f"https://crates.io/crates/{name}"
     return f"[{name} {crate['version']}]({url})"
 
 
@@ -99,7 +103,8 @@ def collect(report):
 def render(report, groups):
     out = [PREAMBLE, "## Summary\n"]
     for row in report["overview"]:
-        out.append(f"- {row['name']} — {row['count']} crate(s)")
+        count = len(groups[row["id"]]["users"])
+        out.append(f"- {row['name']} — {count} crate(s)")
     out.append("")
 
     for row in report["overview"]:
@@ -134,7 +139,7 @@ def main():
     report = harvest()
     groups = collect(report)
     OUTPUT.write_text(render(report, groups), encoding="utf-8")
-    crates = sum(row["count"] for row in report["overview"])
+    crates = sum(len(group["users"]) for group in groups.values())
     print(f"notices: {len(groups)} licenses, {crates} crates")
 
 

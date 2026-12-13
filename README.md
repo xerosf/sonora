@@ -2,16 +2,34 @@
 
 This unofficial fork of [Sonora](https://github.com/sonorahq/sonora) plays YouTube Music and local audio files. Guest mode supports browsing, but YouTube may require sign-in for playback. You can also open a file directly or add music folders in Settings.
 
-## Build from source
+## What changed
 
-Use the Rust toolchain pinned in this repository and the [Linux build dependencies](.github/CONTRIBUTING.md). Upstream downloads and package repositories contain the full multi-service app.
+On December 13, 2026, [xerosf](https://github.com/xerosf) modified [Sonora 0.53.0](https://github.com/sonorahq/sonora/tree/17f89243016a5de3fe2b9241c39ca1f4f11e2103) to keep only YouTube Music and local playback. The fork removes the other streaming providers, internet radio and external lyrics services. It retains Sonora’s name and icon, and checks this fork for releases. The upstream project does not publish or support these builds.
+
+## Install on Linux
+
+Download `sonora-linux-x86_64.tar.gz` and `SHA256SUMS` from [this fork’s latest release](https://github.com/xerosf/sonora/releases/latest). The build was tested on Fedora 45 x86-64. It uses system libraries and needs a Vulkan driver. Browser sign-in uses WebKitGTK.
+
+Quit Sonora and run these commands in the download folder.
 
 ```sh
-cargo build --locked --package sonora
-./target/debug/sonora
+sha256sum -c SHA256SUMS &&
+tar -xzf sonora-linux-x86_64.tar.gz &&
+./sonora-linux-x86_64/install.sh
 ```
 
-With Sonora running, use `./target/debug/sonora providers` to check the available sources and `./target/debug/sonora current` to check playback.
+The installer replaces `~/.local/bin/sonora` and installs the desktop entry and icons for your user. It shares settings and account data with upstream Sonora. Open **Sonora** from the application menu or run `~/.local/bin/sonora`.
+
+## Build from source
+
+Use the pinned Rust toolchain and the [Linux build dependencies](.github/CONTRIBUTING.md#building).
+
+```sh
+cargo build --release --locked --package sonora
+./target/release/sonora
+```
+
+With Sonora running, use `./target/release/sonora providers` to list streaming accounts and `./target/release/sonora current` to check playback.
 
 > [!IMPORTANT]
 > **Sonora is not a piracy tool.**
