@@ -35,8 +35,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Limit playback to YouTube Music and local files.
-
 - Scrolling, lyrics and the fullscreen player use much less CPU.
 - The tag editor and other forms are more compact.
 - Settings previews show the song playing, or the last one you played.
@@ -77,6 +75,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Leaving Customize panels no longer flashes a remove badge under the pointer.
 - Lyrics no longer jump a pixel as a new line settles into place.
 - Comment, like and play counts write their fraction the way your language does, as in 2,7K in German.
+
+## [0.53.0-youtube-local.2] - 2026-12-13
+
+### Added
+
+- Build Sonora locally with profile-guided optimization for your CPU.
+
+### Changed
+
+- Let loading placeholders settle during slow requests.
+- Reuse cached covers when browsing smaller thumbnails.
+- Skip online lyrics lookups for complete synced local lyrics.
+- Reduce background activity when comments are hidden.
+
+## [0.53.0-youtube-local.1] - 2026-12-13
+
+### Changed
+
+- Limit playback to YouTube Music and local files.
 
 ## [0.53.0] - 2026-12-08
 
@@ -3242,6 +3259,8 @@ Initial release: a native Spotify client with playback, an interactive queue, th
 search, album, playlist, artist and song pages, context menus and adaptive theming.
 
 [unreleased]: https://github.com/sonorahq/sonora/compare/v0.53.0...HEAD
+[0.53.0-youtube-local.2]: https://github.com/xerosf/sonora/compare/0.53.0-youtube-local.1...0.53.0-youtube-local.2
+[0.53.0-youtube-local.1]: https://github.com/xerosf/sonora/releases/tag/0.53.0-youtube-local.1
 [0.53.0]: https://github.com/sonorahq/sonora/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/sonorahq/sonora/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/sonorahq/sonora/compare/v0.51.0...v0.51.1
