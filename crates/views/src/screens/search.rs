@@ -11,7 +11,7 @@ use i18n::t;
 use input::{SEARCH_CONTEXT, SearchQueue};
 use music::{Album, Playlist, SavedArtist, Track};
 use state::{
-    AlbumHit, ArtistHit, Genres, Hit, Kind, Listed, Network, Playback, PlaylistHit, Search, Sonora,
+    AlbumHit, ArtistHit, Genres, Hit, Kind, Network, Playback, PlaylistHit, Search, Sonora,
 };
 use ui::ActiveTheme as _;
 use ui::Input;
@@ -30,7 +30,6 @@ use crate::shared::menus::{Item, ItemMenu};
 use crate::shared::page::Page;
 use crate::shared::pins::Pinned as _;
 use crate::shared::shelves;
-use crate::shared::station_menu::station_menu;
 use crate::shared::trouble;
 
 const RAIL: Pixels = gpui::px(12.);
@@ -56,20 +55,12 @@ enum HitMenu {
     Album(AlbumHit),
     Playlist(PlaylistHit),
     Artist(ArtistHit),
-    Station(Listed),
 }
 
 impl HitMenu {
-    /// The menu target of `hit`. A station has one only while it is still listed, since its
-    /// menu changes and removes it.
-    fn of(hit: &Hit, cx: &App) -> Option<Self> {
+    fn of(hit: &Hit) -> Option<Self> {
         match hit {
-            Hit::Station(station) => Sonora::global(cx)
-                .radio_stations
-                .read(cx)
-                .of(&station.track())
-                .cloned()
-                .map(Self::Station),
+            Hit::Station(_) => None,
             Hit::Song(track) => Some(Self::Song(track.clone())),
             Hit::Album(album) => Some(Self::Album(album.clone())),
             Hit::Playlist(list) => Some(Self::Playlist(list.clone())),
@@ -892,9 +883,7 @@ impl SearchView {
             .when_some(self.transport(hit, me, cx), |card, (playing, play)| {
                 card.play(playing, play)
             })
-            .when_some(HitMenu::of(hit, cx), |card, target| {
-                card.menu(menu(target, me))
-            })
+            .when_some(HitMenu::of(hit), |card, target| card.menu(menu(target, me)))
             .chosen(chosen)
             // The keyboard cursor stays on the container, so the chosen card claims
             // the active descendant while every card reports its seat in the list.
@@ -983,7 +972,7 @@ impl SearchView {
             .when_some(hit.pin(), Pinnable::pin)
             .when(hit.opens(), |card| card.press(pressed(hit, &me)))
             .when_some(hit.peek(), |card, peek| card.reads_ahead(peek))
-            .when_some(HitMenu::of(hit, cx), |card, target| {
+            .when_some(HitMenu::of(hit), |card, target| {
                 card.on_mouse_down(MouseButton::Right, menu(target, &me))
             })
             .aria_description(kind.noun())
@@ -1454,7 +1443,6 @@ impl Render for SearchView {
                     false,
                     cx,
                 ),
-                HitMenu::Station(listed) => station_menu(&listed, cx),
             };
 
             Popup::new(position, menu).on_close(cx.listener(|this, _, window, cx| {

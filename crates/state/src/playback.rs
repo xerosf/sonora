@@ -23,8 +23,6 @@ use ui::{Pin, PinKind};
 /// without asking the engine again.
 #[derive(Clone, Copy, PartialEq)]
 enum Refusal {
-    /// Spotify denied an audio key for the account.
-    Keys,
     /// The provider streams only to a signed-in listener.
     SignIn,
     /// The account's plan streams no full tracks. It holds the provider's page for a plan that
@@ -138,13 +136,11 @@ const LISTED_FILES: usize = 5;
 /// How many tracks' signal reports are kept: the one playing, the one queued behind it, and
 /// room for a skip that has not been heard yet.
 const SIGNALS: usize = 4;
-/// The FAQ entry on why Spotify may refuse an account the keys to its audio.
 /// How long the pointer rests on a play button before its collection is fetched, so a pointer
 /// crossing a row of covers asks for none of them.
 const WARM_DWELL: Duration = Duration::from_millis(40);
 /// How long a fetched collection may start a press without being asked for again.
 const WARM_TTL: Duration = Duration::from_secs(120);
-const KEYS_FAQ: &str = "https://sonorahq.org/faq#spotify-playback-keys";
 
 /// A collection fetched for a play button, so a press on it need not wait for its tracks.
 struct Warm {
@@ -836,14 +832,6 @@ impl Playback {
         equalizer: &Entity<Equalizer>,
         cx: &mut Context<Self>,
     ) -> Self {
-        // An engine can run a program of its own, as Soloist does. Letting go of the engine
-        // stops it, and the app waits for that before it is gone.
-        cx.on_app_quit(|this, _| {
-            this.task = None;
-            this.engine = None;
-            soloist::stopped()
-        })
-        .detach();
         cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::SignedIn => {
                 let Some(playback) = session.read(cx).playback() else {
@@ -1401,7 +1389,6 @@ impl Playback {
         let is_local = id.plays_locally();
         if !is_local {
             match self.refused {
-                Some(Refusal::Keys) => return self.refuse(cx),
                 Some(Refusal::SignIn) => return self.gate(cx),
                 Some(Refusal::Plan(upgrade)) => return self.unsubscribed(upgrade, cx),
                 None => {}
@@ -3941,20 +3928,6 @@ impl Playback {
         }
     }
 
-    /// Rebuilds the streaming engine, resuming where it was unless a local track is playing.
-    fn restart_engine(&mut self, cx: &mut Context<Self>) {
-        self.restart_output(false, None, cx);
-        cx.notify();
-    }
-
-    /// Rebuilds the streaming engine after the provider changed which engine it plays through,
-    /// and lifts a refusal the old one ran into. The track carries over where it stands.
-    pub(crate) fn switch_engine(&mut self, cx: &mut Context<Self>) {
-        self.refused = None;
-        self.failures = 0;
-        self.restart_engine(cx);
-    }
-
     /// Rebuilds every running engine on the audio device it should play on now, as when the
     /// device is chosen in settings.
     pub(crate) fn restart_outputs(&mut self, cx: &mut Context<Self>) {
@@ -4296,7 +4269,6 @@ impl Playback {
             | BackendEvent::Commanded(_) => {}
             BackendEvent::Unavailable { .. }
             | BackendEvent::Throttled { .. }
-            | BackendEvent::Refused
             | BackendEvent::Unsubscribed { .. }
             | BackendEvent::Blocked
                 if self.resume_ready =>
@@ -4482,10 +4454,6 @@ impl Playback {
                     (false, Repeat::One) => self.segue_queue(cx),
                     (false, _) => self.advance(failed, cx),
                 }
-            }
-            BackendEvent::Refused => {
-                self.refuse(cx);
-                cx.emit(PlaybackEvent::EndedPlayback);
             }
             BackendEvent::Gated => {
                 self.gate(cx);
@@ -4725,51 +4693,6 @@ impl Playback {
     /// found. The account card says so.
     pub fn plan_refused(&self) -> bool {
         matches!(self.refused, Some(Refusal::Plan(_)))
-    }
-
-    /// Records that Spotify denied an audio key, or that Soloist can no longer sign in, and
-    /// stops for the rest of the session. Where Soloist runs, the toast leads to its setup, which
-    /// is the way past either. Elsewhere it explains the refusal.
-    fn refuse(&mut self, cx: &mut Context<Self>) {
-        let first = self.refused.is_none();
-        self.refused = Some(Refusal::Keys);
-        self.track = None;
-        self.blocked_until = None;
-        self.state = PlaybackState::Failed(
-            "spotify denied an audio key for this account; nothing will play in this session"
-                .to_owned(),
-        );
-        if first {
-            log::error!(
-                "playback: spotify denied an audio key for this account; nothing will play in \
-                 this session"
-            );
-        }
-        let note = match self
-            .session
-            .read(cx)
-            .soloist_account()
-            .is_some_and(soloist::ready_for)
-        {
-            true => "toast-soloist-refused",
-            false => "toast-keys-refused",
-        };
-        let toast = Toast::new(Outcome::Failed, "toast-keys-error").note(note);
-        let toast = match soloist::supported() {
-            true => toast.lead("soloist-setup-title", Target::PlaybackSettings, |cx| {
-                let soloist = Sonora::global(cx).soloist.clone();
-                soloist.update(cx, |soloist, cx| soloist.begin(cx));
-            }),
-            false => toast.visit("toast-why", KEYS_FAQ),
-        };
-        Toasts::post(toast, cx);
-        if let Some(soloist) = cx
-            .try_global::<Sonora>()
-            .map(|sonora| sonora.soloist.clone())
-        {
-            soloist.update(cx, |soloist, cx| soloist.refused(cx));
-        }
-        cx.notify();
     }
 }
 

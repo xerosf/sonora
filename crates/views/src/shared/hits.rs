@@ -14,7 +14,6 @@ use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::cards;
 use crate::shared::pins::Pinned as _;
 use crate::shared::shelved::routed;
-use crate::shared::station_menu::tune_all;
 use crate::shared::tracks::playback_status;
 
 const BULLET: SharedString = SharedString::new_static("·");
@@ -149,7 +148,6 @@ impl HitActions for Hit {
         self.remember(cx);
         match self {
             Hit::Song(track) => playback.update(cx, |playback, cx| playback.play_radio(track, cx)),
-            Hit::Station(station) => tune_all(&station.track(), cx),
             _ => self.open_page(cx),
         }
     }
@@ -164,10 +162,7 @@ impl HitActions for Hit {
                 true => playback.toggle_play(cx),
                 false => playback.play_radio(track, cx),
             }),
-            Hit::Station(station) => match current {
-                true => playback.update(cx, |playback, cx| playback.toggle_play(cx)),
-                false => tune_all(&station.track(), cx),
-            },
+            Hit::Station(_) => {}
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) => {
                 if let Some(origin) = self.origin() {
                     playback.update(cx, |playback, cx| playback.toggle_origin(&origin, cx));
@@ -188,7 +183,7 @@ impl HitActions for Hit {
                 .map(|id| Destination::Artist(id.text().into())),
             Hit::Album(album) => Some(Destination::Album(album.id.text().into())),
             Hit::Playlist(list) => Some(Destination::Playlist(list.id.text().into())),
-            Hit::Station(_) => Some(Destination::Radio),
+            Hit::Station(_) => None,
         };
         if let Some(destination) = destination {
             navigate(destination, cx);

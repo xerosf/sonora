@@ -35,6 +35,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Limit playback to YouTube Music and local files.
+
 - Scrolling, lyrics and the fullscreen player use much less CPU.
 - The tag editor and other forms are more compact.
 - Settings previews show the song playing, or the last one you played.

@@ -14,9 +14,7 @@ use music::{
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 
-use crate::{
-    Io, Library, Network, Peek, RadioStations, Session, SessionEvent, Shelf, Sonora, join,
-};
+use crate::{Io, Library, Network, Peek, Session, SessionEvent, Shelf, Sonora, join};
 
 const DEBOUNCE: Duration = Duration::from_millis(250);
 /// How many artists' portraits are remembered between searches.
@@ -362,7 +360,6 @@ pub struct Search {
     error: Option<String>,
     session: Entity<Session>,
     library: Entity<Library>,
-    stations: Entity<RadioStations>,
     io: Io,
     task: Option<Task<()>>,
     faces: Option<Task<()>>,
@@ -372,7 +369,6 @@ impl Search {
     pub fn new(
         session: Entity<Session>,
         library: Entity<Library>,
-        stations: Entity<RadioStations>,
         io: Io,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -396,7 +392,6 @@ impl Search {
         .detach();
 
         cx.observe(&library, |this, _, cx| this.rank(cx)).detach();
-        cx.observe(&stations, |this, _, cx| this.rank(cx)).detach();
 
         Self {
             query: String::new(),
@@ -412,7 +407,6 @@ impl Search {
             error: None,
             session,
             library,
-            stations,
             io,
             task: None,
             faces: None,
@@ -771,8 +765,6 @@ impl Search {
         let tracks: Vec<&[Track]> = shelves.iter().map(|state| state.tracks()).collect();
         let albums: Vec<&[Album]> = shelves.iter().map(|state| state.albums()).collect();
         let playlists: Vec<&[Playlist]> = shelves.iter().map(|state| state.playlists()).collect();
-        let stations = self.stations.read(cx).stations();
-        let stations: Vec<&RadioStation> = stations.iter().map(|listed| &listed.station).collect();
         let kept = |id: &TrackId| {
             (!local_only || Shelf::of_track(id) == Shelf::Local) && held.track_in_library(id)
         };
@@ -783,7 +775,7 @@ impl Search {
                 playlists: &playlists,
             },
             &kept,
-            &stations,
+            &[],
             catalog,
             &self.portraits.urls,
             self.matching.trim(),

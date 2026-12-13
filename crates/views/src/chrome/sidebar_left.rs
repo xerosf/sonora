@@ -14,7 +14,7 @@ use gpui::{
     Pixels, Point, Render, ScrollHandle, SharedString, svg,
 };
 use gpui::{Window, div, px};
-use music::{ItemId, Shape, Track};
+use music::{ItemId, Shape};
 use router::{Destination, Navigation, NavigationEvent, navigate};
 use state::{
     Addition, AppSettings, Leaving, Library, Origin, PinSort, Pins, Playback, Shelf, Slot, Sonora,
@@ -22,12 +22,10 @@ use state::{
 };
 
 use crate::chrome::panels;
-use crate::shared::cards::track_status;
 use crate::shared::menus::{ItemMenu, item_menu};
 use crate::shared::nav::nav_icon;
 use crate::shared::pins::leaving;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
-use crate::shared::station_menu::tune_all;
 
 /// The one drag list the pinned section keeps, so a pin dropped anywhere in it lands in order.
 const PINS: &str = "sidebar-pins";
@@ -97,8 +95,6 @@ impl SidebarLeft {
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         cx.observe(&pins, |_, _, cx| cx.notify()).detach();
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();
-        let stations = Sonora::global(cx).radio_stations.clone();
-        cx.observe(&stations, |_, _, cx| cx.notify()).detach();
         let session = Sonora::global(cx).session.clone();
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         // a Comments item placed here shows while a song can carry them
@@ -640,15 +636,7 @@ impl SidebarLeft {
         let theme = *cx.theme();
         let accent = theme.sidebar_accent;
         let destination = Destination::from(&pin);
-        // A station has no page of its own, so its row tunes in rather than opening one
-        let station = (pin.kind == PinKind::Station).then(|| Track {
-            id: Some(state::pinned_track(&pin)),
-            name: pin.title.clone(),
-            cover: pin.cover.as_deref().map(Into::into),
-            playable: true,
-            ..Track::default()
-        });
-        let active = station.is_none() && destination == self.trail.read(cx).current();
+        let active = destination == self.trail.read(cx).current();
         let opened = pin.clone();
         let target = pin.clone();
         let aimed = self.drop_into.as_ref() == Some(&pin);
@@ -663,15 +651,7 @@ impl SidebarLeft {
 
         // a folder has no origin, so its row only opens
         let origin = Origin::of_pin(&pin);
-        let (tuned, playing) = match (&station, &origin) {
-            (Some(track), _) => track_status(track, &self.playback, cx),
-            (None, Some(origin)) => (false, self.playback.read(cx).engaged(origin, cx)),
-            (None, None) => (false, false),
-        };
-        let plays = station.is_some() || origin.is_some();
         let warmed = origin.clone();
-        let live = station.is_some();
-        let (started, pressed) = (station.clone(), station);
 
         let folded = self.folded();
         let key = format!("{}-{}", pin.kind.key(), pin.id);
@@ -681,23 +661,17 @@ impl SidebarLeft {
             .fallback(pin.kind.icon())
             .when(pin.kind.round(), Card::circle)
             .when(pin.kind == PinKind::Liked, Card::accent)
-            .when(live, Card::stops)
             .when(folded, Card::glance)
             .when(pin.kind == PinKind::Folder && pin.cover.is_some(), |card| {
                 card.glyph(pin.kind.icon())
             })
-            .when(plays, |card| {
+            .when_some(origin, |card, origin| {
+                let playing = self.playback.read(cx).engaged(&origin, cx);
                 card.play(
                     playing,
-                    cx.listener(move |this, _, _, cx| match (&started, &origin) {
-                        (Some(track), _) if !tuned => tune_all(track, cx),
-                        (Some(_), _) => this
-                            .playback
-                            .update(cx, |playback, cx| playback.toggle_play(cx)),
-                        (None, Some(origin)) => this
-                            .playback
-                            .update(cx, |playback, cx| playback.toggle_origin(origin, cx)),
-                        (None, None) => {}
+                    cx.listener(move |this, _, _, cx| {
+                        this.playback
+                            .update(cx, |playback, cx| playback.toggle_origin(&origin, cx));
                     }),
                 )
             })
@@ -714,17 +688,7 @@ impl SidebarLeft {
             .meta(caption(pin.kind.key(), marked, cx))
             .lit(active && !aimed, accent)
             .chosen(aimed)
-            // A folded row is only its cover, which opens the page, so a station there takes
-            // over the play control the cover drops: a tuned one pauses or stops.
-            .press(cx.listener(move |this, _, _, cx| {
-                match &pressed {
-                    Some(_) if folded && tuned => this
-                        .playback
-                        .update(cx, |playback, cx| playback.toggle_play(cx)),
-                    Some(track) => tune_all(track, cx),
-                    None => navigate(destination.clone(), cx),
-                }
-            }))
+            .press(cx.listener(move |_, _, _, cx| navigate(destination.clone(), cx)))
             .menu(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 this.track_menu.reset(cx);
                 this.context_menu = Some((opened.clone(), event.position));

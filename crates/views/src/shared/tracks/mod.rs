@@ -36,8 +36,8 @@ use crate::shared::blend::{Joined, Reach};
 use crate::shared::pins::{Pinned as _, origin_tag};
 
 pub(crate) use columns::{
-    HISTORY_COLUMNS, LIBRARY_COLUMNS, SONGS_COLUMNS, STATION_COLUMNS, TrackField, album_columns,
-    artist_columns, playlist_columns,
+    HISTORY_COLUMNS, LIBRARY_COLUMNS, SONGS_COLUMNS, TrackField, album_columns, artist_columns,
+    playlist_columns,
 };
 pub(crate) use sieve::TrackSieve;
 pub(crate) use sort::initial;
@@ -305,8 +305,6 @@ pub(crate) struct TrackSource {
     /// The artist whose page lists the tracks, whose name the rows leave out.
     artist: Option<Entity<ArtistDetail>>,
     history: Option<Entity<History>>,
-    /// Whether the rows are the listener's radio stations, which they put in order by dragging.
-    stations: bool,
     menu: ItemMenu,
     table: Option<WeakEntity<TableState<TrackSource>>>,
     sieve: TrackSieve,
@@ -399,7 +397,6 @@ impl TrackSource {
             playlist: None,
             artist: None,
             history: None,
-            stations: false,
             menu: ItemMenu::new(playlist_scrollbar, cx),
             table: None,
             sieve: TrackSieve::default(),
@@ -462,12 +459,6 @@ impl TrackSource {
 
     pub(crate) fn table(mut self, table: WeakEntity<TableState<TrackSource>>) -> Self {
         self.table = Some(table);
-        self
-    }
-
-    /// Marks the rows as the listener's radio stations, which can be dragged into a new order.
-    pub(crate) fn stations(mut self) -> Self {
-        self.stations = true;
         self
     }
 
@@ -1240,9 +1231,6 @@ impl TableSource for TrackSource {
     /// A playlist's rows move when its provider keeps the order, and are refused with a
     /// message when the playlist is the listener's but the provider keeps none.
     fn row_moves(&self, cx: &App) -> RowMoves {
-        if self.stations {
-            return RowMoves::On;
-        }
         let Some(detail) = &self.playlist else {
             return RowMoves::Off;
         };

@@ -172,7 +172,7 @@ enum Sub {
     Providers,
     /// Print the current provider, or switch to one that has an account.
     Provider {
-        /// A provider as `sonora providers` lists it, such as `spotify`.
+        /// A provider as `sonora providers` lists it, such as `youtube`.
         slug: Option<String>,
     },
     /// Print the Sonora Session Sonora is in, or start, join or leave one.

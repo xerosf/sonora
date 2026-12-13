@@ -43,7 +43,6 @@ pub enum Item {
     Albums,
     Artists,
     Playlists,
-    Radio,
     Equalizer,
     Back,
     Forward,
@@ -119,7 +118,7 @@ impl Slot {
 }
 
 impl Item {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 22] = [
         Self::Home,
         Self::Search,
         Self::Picks,
@@ -130,7 +129,6 @@ impl Item {
         Self::Albums,
         Self::Artists,
         Self::Playlists,
-        Self::Radio,
         Self::Equalizer,
         Self::Back,
         Self::Forward,
@@ -159,7 +157,6 @@ impl Item {
             Self::Albums => "albums",
             Self::Artists => "artists",
             Self::Playlists => "playlists",
-            Self::Radio => "radio",
             Self::Equalizer => "equalizer",
             Self::Back => "back",
             Self::Forward => "forward",
@@ -207,7 +204,7 @@ impl Default for Panels {
                 vec![Back, Forward, Refresh],
                 Vec::new(),
                 vec![Home, Search, History],
-                vec![Songs, Albums, Artists, Playlists, Radio],
+                vec![Songs, Albums, Artists, Playlists],
                 vec![Sessions, Comments, Lyrics, Queue],
             ],
         }

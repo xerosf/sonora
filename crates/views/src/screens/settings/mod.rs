@@ -15,7 +15,7 @@ use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
     AppSettings, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
-    SessionState, Sleep, Soloist, Sonora, Updates,
+    SessionState, Sleep, Sonora, Updates,
 };
 use ui::FocusAfterFrame as _;
 use ui::{
@@ -47,7 +47,6 @@ mod rows;
 mod scrobbling;
 mod sessions;
 mod sound;
-mod stations;
 mod storage;
 mod themes;
 
@@ -85,12 +84,8 @@ enum Slot {
     Accounts,
     AccountsLink,
     LocalFolder,
-    /// The row that opens the radio stations page, saying how many stations there are.
-    RadioLink,
     SubsonicLibrary,
     Folders,
-    /// The radio stations page's list with its add, import and export buttons.
-    Stations,
     Theme,
     Adaptive,
     CommunityThemes,
@@ -140,16 +135,13 @@ enum Slot {
     StreamFormat,
     StreamBitrate,
     Widevine,
-    Soloist,
     OutputDevice,
     OutputFailure,
     SampleRate,
     Buffer,
     MatchRate,
     Equalizer,
-    SpotifyConnect,
-    SpotifyConnectName,
-    SpotifyConnectCustom,
+    YouTubeCast,
     SessionsButton,
     SessionsOfficial,
     SessionsServer,
@@ -254,7 +246,6 @@ pub struct SettingsView {
     /// tab is on screen, since tracks are kept and evicted as they play. None on every other page.
     storage: Option<Task<()>>,
     drm: Entity<Drm>,
-    soloist: Entity<Soloist>,
     equalizer: Entity<Equalizer>,
     settings: Entity<AppSettings>,
     outputs: Entity<Outputs>,
@@ -315,8 +306,6 @@ pub struct SettingsView {
     scrobbling: Entity<Scrobbling>,
     scrobble_first: Entity<Input>,
     scrobble_second: Entity<Input>,
-    /// The field for the custom name Sonora goes by in Spotify's device list.
-    connect_name: Entity<Input>,
     /// The address of the listener's own Sonora Sessions server.
     sessions_server: Entity<Input>,
     /// The address of the listener's own cover server for the Discord status.
@@ -386,7 +375,6 @@ impl SettingsView {
         let drm = Sonora::global(cx).drm.clone();
         let equalizer = Sonora::global(cx).equalizer.clone();
         let outputs = Sonora::global(cx).outputs.clone();
-        let soloist = Sonora::global(cx).soloist.clone();
         let updates = Sonora::global(cx).updates.clone();
         accounts::install(cx);
         cx.observe(&updates, |this, _, cx| this.remeasure(cx))
@@ -395,8 +383,6 @@ impl SettingsView {
         cx.observe(&contributors, |this, _, cx| this.remeasure(cx))
             .detach();
         cx.observe(&drm, |this, _, cx| this.remeasure(cx)).detach();
-        cx.observe(&soloist, |this, _, cx| this.remeasure(cx))
-            .detach();
         cx.observe(&equalizer, |this, _, cx| this.remeasure(cx))
             .detach();
         cx.observe(&outputs, |this, _, cx| this.remeasure(cx))
@@ -422,10 +408,6 @@ impl SettingsView {
         let trail = router::trail(cx);
         cx.observe(&trail, |this, _, cx| this.poll_storage(cx))
             .detach();
-        cx.observe(&Sonora::global(cx).radio_stations.clone(), |this, _, cx| {
-            this.remeasure(cx)
-        })
-        .detach();
         cx.observe(&Scan::global(cx), |this, _, cx| this.remeasure(cx))
             .detach();
         let chrome = Chrome::entity(cx);
@@ -471,17 +453,6 @@ impl SettingsView {
         })
         .detach();
 
-        let connect_name = cx.new(|cx| Input::new("settings-spotify-connect-name", cx).compact());
-        let custom = settings.read(cx).spotify_connect_custom_name().to_owned();
-        connect_name.update(cx, |input, cx| input.set_text(custom, cx));
-        cx.observe(&connect_name, |this, input, cx| {
-            let text = input.read(cx).text().to_owned();
-            this.settings.update(cx, |settings, cx| {
-                settings.set_spotify_connect_custom_name(text, cx)
-            });
-        })
-        .detach();
-
         let sessions_server =
             cx.new(|cx| Input::new("settings-sessions-server-hint", cx).compact());
         let typed = settings.read(cx).sessions_server().to_owned();
@@ -521,7 +492,6 @@ impl SettingsView {
             storage: None,
             playback,
             drm,
-            soloist,
             equalizer,
             settings,
             outputs,
@@ -568,7 +538,6 @@ impl SettingsView {
             scrobbling,
             scrobble_first: cx.new(|cx| Input::new("common-api-key", cx)),
             scrobble_second: cx.new(|cx| Input::new("settings-scrobble-secret", cx)),
-            connect_name,
             sessions_server,
             cover_server,
             scrobble_prompt: None,
@@ -885,7 +854,6 @@ impl SettingsView {
             SettingsPage::Keybinds => self.keybinds_groups(),
             SettingsPage::LyricsSources => self.lyrics_sources_groups(),
             SettingsPage::MusicFolders => self.music_folders_groups(),
-            SettingsPage::RadioStations => self.radio_stations_groups(),
             SettingsPage::Accounts => self.accounts_page_groups(cx),
         }
     }
@@ -1027,7 +995,7 @@ impl SettingsView {
     /// of searches.
     fn slot_meta(&self, slot: Slot, cx: &App) -> Option<(SharedString, SharedString)> {
         let meta = match slot {
-            Slot::Folders | Slot::Stations | Slot::AccountsLink => return None,
+            Slot::Folders | Slot::AccountsLink => return None,
             Slot::Startup => (t!("settings-startup"), t!("settings-startup-detail")),
             Slot::LaunchAtLogin => (
                 t!("settings-launch-at-login"),
@@ -1061,10 +1029,6 @@ impl SettingsView {
                     true => t!("settings-local-folder-empty"),
                     false => SharedString::default(),
                 },
-            ),
-            Slot::RadioLink => (
-                t!("settings-radio-stations"),
-                t!("settings-radio-stations-detail"),
             ),
             Slot::SubsonicLibrary => (t!("settings-subsonic-library"), SharedString::default()),
             Slot::Theme => (t!("settings-theme"), t!("settings-theme-detail")),
@@ -1231,7 +1195,6 @@ impl SettingsView {
             Slot::Sleep => (t!("settings-sleep"), t!("settings-sleep-detail")),
             Slot::StayAwake => (t!("settings-stay-awake"), t!("settings-stay-awake-detail")),
             Slot::Widevine => (t!("settings-widevine"), self.widevine_detail(cx)),
-            Slot::Soloist => (t!("settings-soloist"), t!("settings-soloist-detail")),
             Slot::OutputDevice => (
                 t!("settings-output-device"),
                 t!("settings-output-device-detail"),
@@ -1277,27 +1240,9 @@ impl SettingsView {
                 t!("settings-lyrics-for-local-files"),
                 t!("settings-lyrics-for-local-files-detail"),
             ),
-            Slot::SpotifyConnect => match () {
-                () if connect::jellyfin(cx) => (
-                    t!("settings-jellyfin-remote"),
-                    t!("settings-jellyfin-remote-detail"),
-                ),
-                () if connect::youtube(cx) => (
-                    t!("settings-youtube-cast"),
-                    t!("settings-youtube-cast-detail"),
-                ),
-                () => (
-                    t!("settings-spotify-connect"),
-                    t!("settings-spotify-connect-detail"),
-                ),
-            },
-            Slot::SpotifyConnectName => (
-                t!("settings-spotify-connect-name"),
-                t!("settings-spotify-connect-name-detail"),
-            ),
-            Slot::SpotifyConnectCustom => (
-                t!("settings-spotify-connect-custom"),
-                t!("settings-spotify-connect-custom-detail"),
+            Slot::YouTubeCast => (
+                t!("settings-youtube-cast"),
+                t!("settings-youtube-cast-detail"),
             ),
             Slot::SessionsButton => (t!("settings-sessions-button"), SharedString::default()),
             Slot::SessionsOfficial => (t!("settings-sessions-official"), SharedString::default()),
@@ -1384,8 +1329,6 @@ impl SettingsView {
             Slot::LocalFolder => self.local_folder_row(cx),
             Slot::SubsonicLibrary => self.subsonic_library_row(cx),
             Slot::Folders => self.folders(cx),
-            Slot::RadioLink => self.radio_link_row(cx),
-            Slot::Stations => self.stations(cx),
             Slot::Theme | Slot::Icons | Slot::Corners => div().into_any_element(),
             Slot::Adaptive => self.adaptive_row(cx),
             Slot::CommunityThemes => self.community_themes_row(cx),
@@ -1437,7 +1380,6 @@ impl SettingsView {
             Slot::Buffer => self.buffer_row(cx),
             Slot::MatchRate => self.match_rate_row(cx),
             Slot::Widevine => self.widevine_row(cx),
-            Slot::Soloist => self.soloist_row(cx),
             Slot::Equalizer => self.equalizer_row(cx),
             Slot::LyricsSources => self.lyrics_sources_row(cx),
             Slot::LyricsPriority => self.lyrics_priority(cx),
@@ -1446,9 +1388,7 @@ impl SettingsView {
             Slot::Karaoke => self.karaoke_lyrics_row(cx),
             Slot::Romanized => self.romanized_lyrics_row(cx),
             Slot::LyricsForLocal => self.lyrics_for_local_files_row(cx),
-            Slot::SpotifyConnect => self.spotify_connect_row(cx),
-            Slot::SpotifyConnectName => self.spotify_connect_name_row(cx),
-            Slot::SpotifyConnectCustom => self.spotify_connect_custom_row(cx),
+            Slot::YouTubeCast => self.youtube_cast_row(cx),
             Slot::SessionsButton => self.sessions_button_row(cx),
             Slot::SessionsOfficial => self.sessions_official_row(cx),
             Slot::SessionsServer => self.sessions_server_row(cx),

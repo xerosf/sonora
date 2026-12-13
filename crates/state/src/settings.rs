@@ -47,40 +47,6 @@ use crate::queue::{Resume, gap_target};
 use crate::updates::{Channel, updates_itself};
 use crate::{Hit, Outcome, Repeat, Sonora, Toasts};
 
-/// How Sonora is named on the device list of the provider's apps. `Both` is the app's name with
-/// the computer's in brackets, so two machines on one account tell apart.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ConnectName {
-    Sonora,
-    #[default]
-    Both,
-    Computer,
-    Custom,
-}
-
-impl ConnectName {
-    pub const ALL: [Self; 4] = [Self::Sonora, Self::Both, Self::Computer, Self::Custom];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Sonora => "sonora",
-            Self::Both => "both",
-            Self::Computer => "computer",
-            Self::Custom => "custom",
-        }
-    }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Sonora => "common-sonora",
-            Self::Both => "settings-spotify-connect-name-both",
-            Self::Computer => "settings-spotify-connect-name-computer",
-            Self::Custom => "settings-spotify-connect-name-custom",
-        }
-    }
-}
-
 /// The small picture on the Discord status's cover. `Provider` is the service the track came
 /// from, `Artist` the track's first artist's picture and `Sonora` the app's icon. Settings saved
 /// before the choice existed read `true` as `Provider` and `false` as `Off`.
@@ -419,19 +385,7 @@ const DEFAULT_STARTUP: &str = "home";
 pub const SYSTEM_FONT: &str = "auto";
 /// Every lyrics source Sonora knows by the name its provider reports, in the order a fresh
 /// install prefers them.
-pub const LYRICS_SOURCES: [&str; 11] = [
-    LOCAL,
-    "Subsonic",
-    "Jellyfin",
-    "Plex",
-    lyrics::UNISON,
-    "Apple Music",
-    "Spotify",
-    "YouTube Music",
-    "LrcLib",
-    "Kugou",
-    "NetEase",
-];
+pub const LYRICS_SOURCES: [&str; 2] = [LOCAL, "YouTube Music"];
 
 /// A pin together with the provider it belongs to. The pin is flattened so the stored JSON
 /// reads as a pin with one extra `slug` key.
@@ -467,7 +421,7 @@ struct Values {
     library: Library,
     subsonic: Subsonic,
     lyrics: Lyrics,
-    spotify: Spotify,
+    youtube: YouTube,
     sessions: Sessions,
     discord: Discord,
     scrobbling: Scrobbling,
@@ -723,13 +677,11 @@ struct Lyrics {
     romanization: RomanizationScripts,
 }
 
-/// The `[spotify]` table: spotify Connect.
+/// YouTube Cast discovery on the local network.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct Spotify {
-    connect: bool,
-    connect_name: ConnectName,
-    connect_custom_name: String,
+struct YouTube {
+    cast: bool,
 }
 
 /// The `[sessions]` table: sonora Sessions.
@@ -1078,13 +1030,10 @@ impl Default for Lyrics {
     fn default() -> Self {
         Self {
             enabled: true,
-            // Kugou and NetEase, the last two, start switched off.
             sources: {
                 // sorted, as switching a source keeps them
-                let mut sources: Vec<String> = LYRICS_SOURCES[..9]
-                    .iter()
-                    .map(|name| name.to_string())
-                    .collect();
+                let mut sources: Vec<String> =
+                    LYRICS_SOURCES.iter().map(|name| name.to_string()).collect();
                 sources.sort();
                 sources
             },
@@ -1102,13 +1051,9 @@ impl Default for Lyrics {
     }
 }
 
-impl Default for Spotify {
+impl Default for YouTube {
     fn default() -> Self {
-        Self {
-            connect: true,
-            connect_name: ConnectName::Both,
-            connect_custom_name: String::new(),
-        }
+        Self { cast: true }
     }
 }
 
@@ -1228,7 +1173,7 @@ impl Default for StateValues {
             shuffle: false,
             repeat: Repeat::Off,
             radio: true,
-            provider: "spotify".to_owned(),
+            provider: "youtube".to_owned(),
             tables: HashMap::new(),
             sorting: HashMap::new(),
             filters: HashMap::new(),
@@ -1598,19 +1543,9 @@ impl AppSettings {
         self.values.library.offline
     }
 
-    /// Whether Sonora shows up as a Spotify Connect device while a Spotify account is signed in.
-    pub fn spotify_connect(&self) -> bool {
-        self.values.spotify.connect
-    }
-
-    /// How Sonora is named in the device list of Spotify's apps.
-    pub fn spotify_connect_name(&self) -> ConnectName {
-        self.values.spotify.connect_name
-    }
-
-    /// The name Sonora goes by in that list when it is `ConnectName::Custom`.
-    pub fn spotify_connect_custom_name(&self) -> &str {
-        &self.values.spotify.connect_custom_name
+    /// Whether Sonora looks for YouTube Cast devices.
+    pub fn youtube_cast(&self) -> bool {
+        self.values.youtube.cast
     }
 
     /// Whether the player bar holds the Sessions button.
@@ -2355,21 +2290,8 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
-    pub fn set_spotify_connect(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        self.values.spotify.connect = enabled;
-        self.schedule_save(cx);
-    }
-
-    pub fn set_spotify_connect_name(&mut self, name: ConnectName, cx: &mut Context<Self>) {
-        self.values.spotify.connect_name = name;
-        self.schedule_save(cx);
-    }
-
-    pub fn set_spotify_connect_custom_name(&mut self, name: String, cx: &mut Context<Self>) {
-        if self.values.spotify.connect_custom_name == name {
-            return;
-        }
-        self.values.spotify.connect_custom_name = name;
+    pub fn set_youtube_cast(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.values.youtube.cast = enabled;
         self.schedule_save(cx);
     }
 
@@ -4177,27 +4099,14 @@ mod tests {
         let mut values: Values = serde_json::from_str("{}").unwrap();
         assert_eq!(
             values.lyrics.priority,
-            [
-                LOCAL,
-                "Subsonic",
-                "Jellyfin",
-                "Plex",
-                "Unison",
-                "Apple Music",
-                "Spotify",
-                "YouTube Music",
-                "LrcLib",
-                "Kugou",
-                "NetEase"
-            ]
-            .map(str::to_owned)
+            [LOCAL, "YouTube Music"].map(str::to_owned)
         );
         assert_eq!(
             lyrics_priority(&values.lyrics.priority),
             lyrics_priority(&[])
         );
-        values.lyrics.priority = vec!["LrcLib".into(), "Spotify".into()];
-        values.lyrics.sources = vec!["Spotify".into()];
+        values.lyrics.priority = vec!["YouTube Music".into(), LOCAL.into()];
+        values.lyrics.sources = vec![LOCAL.into()];
         let loaded: Values =
             serde_json::from_str(&serde_json::to_string(&values).unwrap()).unwrap();
         assert_eq!(loaded.lyrics.priority, values.lyrics.priority);
@@ -4206,11 +4115,18 @@ mod tests {
 
     #[test]
     fn lyrics_priority_ignores_unknown_and_duplicate_sources_and_appends_missing_ones() {
-        let order = lyrics_priority(&["LrcLib".into(), "unknown".into(), "LrcLib".into()]);
-        assert_eq!(order[0], "LrcLib");
+        let order = lyrics_priority(&[
+            "YouTube Music".into(),
+            "unknown".into(),
+            "YouTube Music".into(),
+        ]);
+        assert_eq!(order[0], "YouTube Music");
         assert_eq!(order.len(), LYRICS_SOURCES.len());
         assert!(!order.iter().any(|name| name == "unknown"));
-        assert_eq!(order.iter().filter(|name| *name == "LrcLib").count(), 1);
+        assert_eq!(
+            order.iter().filter(|name| *name == "YouTube Music").count(),
+            1
+        );
     }
 
     #[test]

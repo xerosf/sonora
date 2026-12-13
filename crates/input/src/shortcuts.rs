@@ -9,11 +9,11 @@ use ui::{FORM_CONTEXT, INPUT_CONTEXT, MENU_CONTEXT, TABLE_CONTEXT};
 
 use crate::{
     CycleRepeat, DecreaseFontSize, IncreaseFontSize, NavigateBack, NavigateForward, OpenAlbums,
-    OpenArtists, OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenRadio, OpenSearch,
-    OpenSettings, OpenSongs, POWERBAR_CONTEXT, Refresh, ResetFontSize, SEARCH_CONTEXT, SeekBack,
-    SeekForward, SongNext, SongPrevious, ToggleFullscreen, ToggleLyrics, TogglePlayback,
-    TogglePowerbar, ToggleQueue, ToggleShuffle, ToggleSidebar, ToggleWindowFullscreen, VolumeDown,
-    VolumeUp, WORKSPACE_CONTEXT,
+    OpenArtists, OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenSearch, OpenSettings,
+    OpenSongs, POWERBAR_CONTEXT, Refresh, ResetFontSize, SEARCH_CONTEXT, SeekBack, SeekForward,
+    SongNext, SongPrevious, ToggleFullscreen, ToggleLyrics, TogglePlayback, TogglePowerbar,
+    ToggleQueue, ToggleShuffle, ToggleSidebar, ToggleWindowFullscreen, VolumeDown, VolumeUp,
+    WORKSPACE_CONTEXT,
 };
 
 /// The modifiers that make a keystroke a command rather than typing. A key pressed without any
@@ -297,15 +297,6 @@ const SHORTCUTS: &[Shortcut] = &[
         scope: Scope::Anywhere,
         bind: bind::<OpenPlaylists>,
         defaults: &["cmd-4", "ctrl-4"],
-        mac: &[],
-    },
-    Shortcut {
-        id: "open-radio",
-        key: "keybind-open-radio",
-        section: Section::Navigation,
-        scope: Scope::Anywhere,
-        bind: bind::<OpenRadio>,
-        defaults: &["cmd-5", "ctrl-5"],
         mac: &[],
     },
     Shortcut {

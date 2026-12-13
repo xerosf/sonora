@@ -289,9 +289,14 @@ impl MusicApi for YouTubeClient {
             .api
             .player_response(track_id, ytmusic::Client::Music)
             .await?;
-        let details = response
-            .get("videoDetails")
-            .context("player response has no video details")?;
+        let details = response.get("videoDetails").with_context(|| {
+            let status = &response["playabilityStatus"];
+            status["reason"]
+                .as_str()
+                .or_else(|| status["status"].as_str())
+                .unwrap_or("player response has no video details")
+                .to_owned()
+        })?;
         let title = details
             .get("title")
             .and_then(serde_json::Value::as_str)

@@ -469,16 +469,7 @@ impl Render for DraggedSource {
 pub(super) fn source_name(provider: &str) -> SharedString {
     let key = match provider {
         lyrics::LOCAL => "common-local-files",
-        "Subsonic" => "settings-lyrics-provider-subsonic",
-        "Jellyfin" => "settings-lyrics-provider-jellyfin",
-        "Plex" => "settings-lyrics-provider-plex",
-        "Spotify" => "settings-lyrics-provider-spotify",
         "YouTube Music" => "settings-lyrics-provider-youtube",
-        "Apple Music" => "settings-lyrics-provider-lrc-red",
-        lyrics::UNISON => "settings-lyrics-provider-unison",
-        "LrcLib" => "settings-lyrics-provider-lrclib",
-        "Kugou" => "settings-lyrics-provider-kugou",
-        "NetEase" => "settings-lyrics-provider-netease",
         _ => return SharedString::from(provider.to_owned()),
     };
     i18n::lookup(key, None)

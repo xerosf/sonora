@@ -9,14 +9,7 @@ pub const FILE: &str = "credentials.json";
 
 /// What each provider used to keep beside its sign-in in the cache folder, by slug. These files
 /// move into the accounts folder on the first launch that finds them there.
-const MOVED: &[(&str, &[&str])] = &[
-    ("apple", &[FILE, "bearer.json"]),
-    ("deezer", &[FILE]),
-    ("spotify", &[FILE, "device-id"]),
-    ("subsonic", &[FILE]),
-    ("tidal", &[FILE]),
-    ("youtube", &[FILE, "cookies.json"]),
-];
+const MOVED: &[(&str, &[&str])] = &[("youtube", &[FILE, "cookies.json"])];
 
 /// What joins a provider's slug to the suffix that names one of its further accounts, as in
 /// `subsonic-19a3f2b1c4d`. No provider's own slug contains it.

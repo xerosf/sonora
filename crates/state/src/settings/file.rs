@@ -92,8 +92,8 @@ const SECTIONS: &[Section] = &[
         open: false,
     },
     Section {
-        table: "spotify",
-        comment: "Spotify Connect",
+        table: "youtube",
+        comment: "YouTube Cast",
         open: false,
     },
     Section {

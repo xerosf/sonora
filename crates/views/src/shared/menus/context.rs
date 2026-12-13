@@ -510,18 +510,12 @@ impl ItemMenu {
             .on_click(move |_, _, cx| Confirm::delete_track_files(ids.clone(), cx))
         });
 
-        // Internet radio stations are no songs. They reach the queue only by being played, so
-        // they get the station's own menu instead.
+        // Old queues may still contain a station. Only offer to remove it.
         if tracks
             .iter()
             .all(|track| track.id.as_ref().is_some_and(TrackId::is_station))
         {
-            let stations = Sonora::global(cx).radio_stations.read(cx);
-            let mut groups = match (many, stations.of(track)) {
-                (false, Some(listed)) => crate::shared::station_menu::station_groups(listed),
-                _ => Vec::new(),
-            };
-            groups.push(trailing.into_iter().collect());
+            let groups = vec![trailing.into_iter().collect()];
             return sections(pin_shell("track-context-menu", pinnable, cx), groups);
         }
         let add_to_playlist = match ids.is_empty() {
@@ -1431,7 +1425,7 @@ pub(crate) fn item_menu(
     let built = match (item, pin.kind) {
         (Some(item), _) => Some(item.menu(tracks, playback.clone(), false, cx)),
         (None, PinKind::Liked) => Some(liked_menu(playback.clone(), cx)),
-        (None, PinKind::Station) => Some(pinned_station_menu(pin, cx)),
+        (None, PinKind::Station) => Some(pin_shell("station-menu", Some(pin.clone()), cx)),
         (None, _) => None,
     };
 
@@ -1570,19 +1564,6 @@ fn move_to_folder_item(entry: Filed, menus: &ItemMenu, cx: &App) -> Option<MenuI
             .icon("icons/folder.svg")
             .submenu(rows, menus.folder_submenu.clone()),
     )
-}
-
-/// The menu of a pinned station: the station's own while the Radio page lists it, else only the
-/// pin, so a station that is gone can still be taken down.
-fn pinned_station_menu(pin: &Pin, cx: &App) -> Menu {
-    let track = Track {
-        id: Some(state::pinned_track(pin)),
-        ..Track::default()
-    };
-    match Sonora::global(cx).radio_stations.read(cx).of(&track) {
-        Some(listed) => crate::shared::station_menu::station_menu(listed, cx),
-        None => pin_shell("station-menu", Some(pin.clone()), cx),
-    }
 }
 
 /// An album pinned from outside the library, such as from a song's row, rebuilt from what its

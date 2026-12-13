@@ -96,11 +96,7 @@ pub(super) struct Kept {
 
 impl SettingsView {
     pub(super) fn accounts_groups(&self) -> Vec<Group> {
-        vec![Group::new("settings-group-library").rows([
-            Slot::AccountsLink,
-            Slot::LocalFolder,
-            Slot::RadioLink,
-        ])]
+        vec![Group::new("settings-group-library").rows([Slot::AccountsLink, Slot::LocalFolder])]
     }
 
     /// The streaming services page: a card per provider and guest mode, then the library

@@ -47,9 +47,6 @@ struct Legacy {
     hidden_nav: Vec<String>,
     added_nav: Vec<String>,
     silenced_requirements: Vec<String>,
-    subsonic_lyrics_offered: bool,
-    jellyfin_lyrics_offered: bool,
-    plex_lyrics_offered: bool,
 }
 
 impl Default for Legacy {
@@ -63,9 +60,6 @@ impl Default for Legacy {
             hidden_nav: Vec::new(),
             added_nav: Vec::new(),
             silenced_requirements: Vec::new(),
-            subsonic_lyrics_offered: false,
-            jellyfin_lyrics_offered: false,
-            plex_lyrics_offered: false,
         }
     }
 }
@@ -97,7 +91,10 @@ pub(super) fn import(
         .with_context(|| format!("cannot read {}", old.display()))?;
     let legacy = serde_json::from_value::<Legacy>(flat).unwrap_or_default();
 
-    offer_new_lyrics(&mut values, &legacy);
+    values
+        .lyrics
+        .sources
+        .retain(|source| super::LYRICS_SOURCES.contains(&source.as_str()));
     values.lyrics.sources.sort();
     let arranged =
         !legacy.hidden_nav.is_empty() || !legacy.added_nav.is_empty() || !legacy.sessions_button;
@@ -177,21 +174,6 @@ fn nest(flat: &Json) -> Json {
     Json::Object(nested)
 }
 
-/// Adds each server lyrics source an older Sonora had not offered yet to a saved source list,
-/// so a list saved before the source existed gains it once.
-fn offer_new_lyrics(values: &mut Values, legacy: &Legacy) {
-    let sources = [
-        (legacy.subsonic_lyrics_offered, "Subsonic"),
-        (legacy.jellyfin_lyrics_offered, "Jellyfin"),
-        (legacy.plex_lyrics_offered, "Plex"),
-    ];
-    for (offered, name) in sources {
-        if !offered && !values.lyrics.sources.iter().any(|held| held == name) {
-            values.lyrics.sources.push(name.to_owned());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,9 +194,6 @@ mod tests {
                 "equalizer_profile": 1,
                 "equalizer_advanced": true,
                 "silenced_requirements": ["web-engine"],
-                "subsonic_lyrics_offered": true,
-                "jellyfin_lyrics_offered": true,
-                "plex_lyrics_offered": true,
                 "appearance": {"theme_overrides": {"background": null}}
             }"#,
         )

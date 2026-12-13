@@ -196,6 +196,7 @@ song-eyebrow = Song
 song-show-in-folder = Show in folder
 song-about = About this song
 song-album = Album
+song-view-album = View album
 song-album-artist = Album artist
 song-released = Released
 song-streams = Streams

@@ -45,7 +45,6 @@ actions!(
         OpenAlbums,
         OpenArtists,
         OpenPlaylists,
-        OpenRadio,
         ToggleFullscreen,
         ToggleQueue,
         ToggleLyrics,

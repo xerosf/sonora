@@ -901,7 +901,6 @@ pub enum PlaybackEvent {
     /// as it does a command that reaches it over Connect. A start names the track the engine
     /// already plays, which it keeps playing once the queue loads it.
     Commanded(connect::Command),
-    Refused,
     Gated,
     /// The account's plan streams no full tracks, so no track of this provider will load until
     /// the account changes. `upgrade` is the provider's page for a plan that does.
@@ -1480,11 +1479,6 @@ pub trait MusicProvider: Send + Sync {
     /// Whether this provider's tracks need the Widevine module to play. The app fetches the
     /// module once such a provider has an account, and does not go near it otherwise.
     fn protected(&self) -> bool {
-        false
-    }
-    /// Whether this provider can play through Soloist, Spotify's own headless player, on this
-    /// computer. The app offers its setup while such a provider is the current one.
-    fn soloist(&self) -> bool {
         false
     }
     /// Whether the artwork urls this provider hands out can be given to another service. A path

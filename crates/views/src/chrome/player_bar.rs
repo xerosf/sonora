@@ -178,17 +178,15 @@ impl PlayerBar {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe_global::<ShellSwap>(|_, cx| cx.notify()).detach();
         // The bar's buttons turn into tiles while the customize page shows, and any item it holds
-        // shows or lights as stations, sessions, listening along and comments come and go.
+        // shows or lights as sessions, listening along and comments come and go.
         cx.observe(&router::trail(cx), |_, _, cx| cx.notify())
             .detach();
         let sonora = Sonora::global(cx);
-        let (stations, session, listening, comments) = (
-            sonora.radio_stations.clone(),
+        let (session, listening, comments) = (
             sonora.session.clone(),
             sonora.listening.clone(),
             sonora.comments.clone(),
         );
-        cx.observe(&stations, |_, _, cx| cx.notify()).detach();
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         cx.observe(&listening, |_, _, cx| cx.notify()).detach();
         cx.observe(&comments, |_, _, cx| cx.notify()).detach();

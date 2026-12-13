@@ -69,7 +69,7 @@ impl Drop for SocketOwner {
     }
 }
 
-/// `args` is every non-flag command-line argument of this launch: a lone `spotify:`/web link, or
+/// `args` is every non-flag command-line argument of this launch: a YouTube Music link, or
 /// one or more file paths from an "Open With" selection. Later launches hand their items to
 /// `sender` and their commands to `commands`.
 pub fn claim(

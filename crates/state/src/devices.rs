@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
 use music::connect::{
-    Collection, Command, Connect, Device, Elsewhere, Event, Invite, Jam, Mode, Naming, QueuedTrack,
+    Collection, Command, Connect, Device, Elsewhere, Event, Invite, Jam, Mode, QueuedTrack,
     Request, Roster, Snapshot, Start,
 };
 use music::features::Radio;
@@ -14,8 +14,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::queue::Reach;
 use crate::{
-    AppSettings, ConnectName, Io, Library, Origin, Outcome, Playback, Queue, QueueKind,
-    QueuePosition, QueueSections, Session, SessionEvent, Shelf, Toasts, Whence,
+    AppSettings, Io, Library, Origin, Outcome, Playback, Queue, QueueKind, QueuePosition,
+    QueueSections, Session, SessionEvent, Shelf, Toasts, Whence,
 };
 
 /// How many upcoming tracks Connect reports, few enough not to overload Spotify's web player.
@@ -182,8 +182,6 @@ pub struct Devices {
     io: Io,
     link: Option<Arc<Connect>>,
     mode: Mode,
-    /// The name last handed to the link.
-    named: Option<Naming>,
     roster: Roster,
     /// The group session the listener joined, if any.
     jam: Option<Jam>,
@@ -279,7 +277,6 @@ impl Devices {
             io,
             link: None,
             mode: Mode::Off,
-            named: None,
             roster: Roster::default(),
             jam: None,
             invite: None,
@@ -1080,7 +1077,6 @@ impl Devices {
     fn reset(&mut self, link: Option<Arc<Connect>>) {
         self.link = link;
         self.mode = Mode::Off;
-        self.named = None;
         self.roster = Roster::default();
         self.jam = None;
         self.invite = None;
@@ -1106,46 +1102,22 @@ impl Devices {
         self.held_shift = None;
     }
 
-    /// Follows the device network. While Soloist plays for this app the app only observes it,
-    /// since Soloist is the account's device on this computer.
     pub(crate) fn apply(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else {
             return;
         };
         let settings = self.settings.read(cx);
-        let wanted = if link.jams()
-            && self
-                .session
-                .read(cx)
-                .soloist_account()
-                .is_some_and(soloist::ready_for)
-        {
-            Mode::Observe
-        } else if !settings.spotify_connect() {
+        let wanted = if !settings.youtube_cast() {
             Mode::Off
         } else {
             Mode::Publish
         };
-        let naming = match settings.spotify_connect_name() {
-            ConnectName::Sonora => Naming::App,
-            ConnectName::Both => Naming::AppOnComputer,
-            ConnectName::Computer => Naming::Computer,
-            ConnectName::Custom => {
-                Naming::Custom(settings.spotify_connect_custom_name().to_owned())
-            }
-        };
-        if self.named.as_ref() != Some(&naming) {
-            link.send(Request::Rename(naming.clone()));
-            self.named = Some(naming);
-        }
         if wanted == self.mode {
             return;
         }
         if wanted == Mode::Off {
-            let named = self.named.take();
             let events = self.events.take();
             self.reset(Some(link.clone()));
-            self.named = named;
             self.events = events;
         }
         if wanted == Mode::Observe {

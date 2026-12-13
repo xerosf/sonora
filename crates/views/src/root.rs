@@ -3,9 +3,9 @@ use gpui::{App, Font, FontFallbacks, SharedString, StyleRefinement, font, prelud
 use gpui::{Pixels, Window, deferred, div};
 use input::{
     CloseWindow, MinimizeWindow, NavigateBack, NavigateForward, OpenAlbums, OpenArtists,
-    OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenRadio, OpenSearch, OpenSettings,
-    OpenSongs, Refresh, ShowMembers, Throttle as _, ToggleComments, ToggleFullscreen, ToggleLyrics,
-    TogglePowerbar, ToggleQueue, ToggleSidebar, ToggleWindowFullscreen, ZoomWindow,
+    OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenSearch, OpenSettings, OpenSongs, Refresh,
+    ShowMembers, Throttle as _, ToggleComments, ToggleFullscreen, ToggleLyrics, TogglePowerbar,
+    ToggleQueue, ToggleSidebar, ToggleWindowFullscreen, ZoomWindow,
 };
 use music::TrackId;
 use music::features::Playcounts;
@@ -27,7 +27,6 @@ use crate::chrome::{
     TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled,
 };
 use crate::screens::customize::{self, CustomizeView};
-use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsHeader;
 use crate::shared::ambient::{self, Ambient};
@@ -39,8 +38,6 @@ use crate::shared::powerbar::{Powerbar, PowerbarEvent};
 use crate::shared::shell_swap::{Phase, ShellSwap};
 use crate::shared::shelved::routed;
 use crate::shared::smart_playlist::SmartPlaylistEditor;
-use crate::shared::soloist::SoloistSetup;
-use crate::shared::station_editor::StationEditor;
 use crate::shared::tag_editor::TagEditor;
 use crate::shared::tracks::{LIBRARY_COLUMNS, album_columns};
 use crate::shared::widevine::WidevinePrompt;
@@ -66,7 +63,6 @@ struct Screens {
     releases: Entity<ReleasesView>,
     customize: Entity<CustomizeView>,
     library: Entity<LibraryView>,
-    radio: Entity<RadioView>,
     artist: Option<Entity<ArtistView>>,
     artist_detail: Option<Entity<ArtistDetail>>,
     album: Option<Entity<DetailView>>,
@@ -102,11 +98,9 @@ struct Shells {
 struct Dialogs {
     playlist_editor: Entity<PlaylistEditor>,
     smart_playlist_editor: Entity<SmartPlaylistEditor>,
-    station_editor: Entity<StationEditor>,
     tag_editor: Entity<TagEditor>,
     confirm: Entity<Confirm>,
     widevine: Entity<WidevinePrompt>,
-    soloist: Entity<SoloistSetup>,
     jam_join: Entity<JamJoin>,
     jam_code: Entity<JamCode>,
     session_join: Entity<SessionJoin>,
@@ -118,11 +112,9 @@ impl Dialogs {
         Self {
             playlist_editor: PlaylistEditor::entity(cx),
             smart_playlist_editor: SmartPlaylistEditor::entity(cx),
-            station_editor: StationEditor::entity(cx),
             tag_editor: TagEditor::entity(cx),
             confirm: Confirm::entity(cx),
             widevine: cx.new(WidevinePrompt::new),
-            soloist: cx.new(SoloistSetup::new),
             jam_join: cx.new(JamJoin::new),
             jam_code: cx.new(JamCode::new),
             session_join: cx.new(SessionJoin::new),
@@ -135,11 +127,9 @@ impl Dialogs {
         [
             overlays.mount(&self.playlist_editor, window, cx),
             overlays.mount(&self.smart_playlist_editor, window, cx),
-            overlays.mount(&self.station_editor, window, cx),
             overlays.mount(&self.tag_editor, window, cx),
             overlays.mount(&self.confirm, window, cx),
             overlays.mount(&self.widevine, window, cx),
-            overlays.mount(&self.soloist, window, cx),
             overlays.mount(&self.jam_join, window, cx),
             overlays.mount(&self.jam_code, window, cx),
             overlays.mount(&self.session_join, window, cx),
@@ -302,18 +292,10 @@ impl Root {
         let history = cx.new(|cx| HistoryView::new(history, playback.clone(), window, cx));
         let releases = Sonora::global(cx).releases.clone();
         let releases = cx.new(|cx| ReleasesView::new(releases, playback.clone(), cx));
-        let radio = cx.new(|cx| RadioView::new(playback.clone(), window, cx));
         let customize = cx.new(CustomizeView::new);
 
-        let stations = Sonora::global(cx).radio_stations.clone();
         let searcher = |cx: &mut Context<Search>| {
-            Search::new(
-                session.clone(),
-                library.clone(),
-                stations.clone(),
-                io.clone(),
-                cx,
-            )
+            Search::new(session.clone(), library.clone(), io.clone(), cx)
         };
         let queries = cx.new(|cx| searcher(cx).with_column_previews());
         let suggestions = cx.new(searcher);
@@ -462,7 +444,6 @@ impl Root {
                 releases,
                 customize,
                 library: library_view,
-                radio,
                 artist: None,
                 artist_detail: None,
                 album: None,
@@ -831,10 +812,6 @@ impl Root {
                 let releases = Sonora::global(cx).releases.clone();
                 Box::new(move |cx| releases.read(cx).is_loading())
             }
-            Destination::Radio => {
-                let radio = self.screens.radio.clone();
-                Box::new(move |cx| radio.read(cx).is_loading(cx))
-            }
             Destination::Library(_) => {
                 let session = Sonora::global(cx).session.clone();
                 let streaming = shelf(Shelf::Streaming);
@@ -891,7 +868,6 @@ impl Root {
                 let releases = Sonora::global(cx).releases.clone();
                 releases.update(cx, |releases, cx| releases.reload(cx));
             }
-            Destination::Radio => self.screens.radio.update(cx, |radio, cx| radio.reload(cx)),
             Destination::Library(_) => {
                 library.update(cx, |library, cx| {
                     library.reload(Shelf::Streaming, cx);
@@ -1186,11 +1162,6 @@ impl Root {
                 let releases = self.screens.releases.clone();
                 releases.update(cx, |releases, cx| releases.refresh(cx));
                 releases.into()
-            }
-            Destination::Radio => {
-                let radio = self.screens.radio.clone();
-                toolbar = Some(radio.read(cx).toolbar());
-                radio.into()
             }
             Destination::Library(tab) => {
                 self.screens
@@ -1805,7 +1776,6 @@ impl Render for Root {
             .on_action(|_: &OpenPlaylists, _, cx| {
                 navigate(Destination::Library(LibraryTab::Playlists), cx)
             })
-            .on_action(|_: &OpenRadio, _, cx| navigate(Destination::Radio, cx))
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
             .on_action(cx.listener(|this, _: &ToggleFullscreen, _, cx| this.toggle_fullscreen(cx)))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())

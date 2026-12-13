@@ -13,9 +13,6 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::AppSettings;
 use crate::{Outcome, Target, Toast, Toasts};
 
-/// The slug radio station pins are kept under. Sonora keeps its own stations whichever account
-/// is signed in, and a station plays from its address alone, so its pin never leaves with one.
-const STATIONS: &str = "radio";
 /// How many pins that left with their playlist are held for an Undo. The toast that offers it
 /// goes long before this many playlists are taken out.
 const KEPT_PARTED: usize = 32;
@@ -285,18 +282,16 @@ impl Pins {
         self.settings.read(cx).pinned(&slugs)
     }
 
-    /// The slugs whose pins are shown: the accounts in use and the radio stations.
+    /// The slugs whose pins are shown: the active accounts.
     fn slugs(&self, cx: &App) -> Vec<&'static str> {
-        let mut slugs = self.session.read(cx).active_slugs();
-        slugs.push(STATIONS);
-        slugs
+        self.session.read(cx).active_slugs()
     }
 
     /// The slug `pin` is kept under, or `None` when no account in use holds it.
     pub fn slug_of(&self, pin: &Pin, cx: &App) -> Option<&'static str> {
         let session = self.session.read(cx);
         match pin.kind {
-            PinKind::Station => Some(STATIONS),
+            PinKind::Station => None,
             PinKind::Song => session.track_slug(&pinned_track(pin)),
             PinKind::Liked => session.streaming_slug(),
             PinKind::Playlist | PinKind::Folder | PinKind::Album | PinKind::Artist => {
@@ -368,7 +363,6 @@ impl Pins {
         let Some(slug) = self.slug_of(&pin, cx) else {
             return;
         };
-        let pin = listed_station(pin, cx);
         let known = self.holds(&pin, cx);
         match gap {
             Some(_) => self.settle(cx),
@@ -420,24 +414,6 @@ impl Pins {
             pin: dragged[gap].clone(),
             gap,
         })
-    }
-
-    /// Carries the pin of the station `was`, an id, over to the station as it is `now`, in the
-    /// same slot, or takes it down when `now` is `None`. Nothing happens when it is not pinned.
-    pub fn restation(&mut self, was: &str, now: Option<&Track>, cx: &mut Context<Self>) {
-        let old = Pin::new(PinKind::Station, was, "");
-        let Some(parted) = self.part(STATIONS, &old, cx) else {
-            return;
-        };
-        let now = now.and_then(station_pin);
-        let slugs = self.slugs(cx);
-        self.settings.update(cx, |settings, cx| {
-            settings.unpin(STATIONS, &old, cx);
-            if let Some(now) = now {
-                settings.pin(STATIONS, now, Some(parted.gap), &slugs, cx);
-            }
-        });
-        self.changed(cx);
     }
 
     /// Pins a parted pin back into its slot, as an Undo does. Nothing happens when it is pinned
@@ -595,31 +571,6 @@ impl Pins {
         });
         self.changed(cx);
     }
-}
-
-/// A station's pin named and pictured as the station list has it, or as it played before any
-/// song was laid over it, since a pin taken from the player carries the song the station played
-/// then. Any other pin comes back as it was.
-fn listed_station(pin: Pin, cx: &App) -> Pin {
-    if pin.kind != PinKind::Station {
-        return pin;
-    }
-    let sonora = crate::Sonora::global(cx);
-    let id = pinned_track(&pin);
-    let track = Track {
-        id: Some(id.clone()),
-        ..Track::default()
-    };
-    let listed = sonora
-        .radio_stations
-        .read(cx)
-        .of(&track)
-        .map(|listed| listed.station.track());
-    listed
-        .or_else(|| sonora.playback.read(cx).bare_station(&id))
-        .and_then(|station| station_pin(&station))
-        .map(|bare| bare.origin(pin.origin.clone()))
-        .unwrap_or(pin)
 }
 
 /// The pin of a radio station's track, or `None` for any other track.
