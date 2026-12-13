@@ -22,6 +22,8 @@ The installer replaces `~/.local/bin/sonora` and installs the desktop entry and 
 
 ## Build from source
 
+Run [Build Sonora for Linux x86-64](https://github.com/xerosf/sonora/actions/workflows/linux-fork.yml) from the Actions tab to build the archive and checksum on GitHub. The workflow checks the installer and uploads the files as a run artifact. Publishing a release is a separate step.
+
 Use the pinned Rust toolchain and the [Linux build dependencies](.github/CONTRIBUTING.md#building).
 
 ```sh
