@@ -12,7 +12,6 @@ mod detail;
 mod devices;
 mod discord;
 mod downloads;
-mod drm;
 mod equalizer;
 mod folder;
 mod genre;
@@ -73,7 +72,6 @@ pub use devices::Devices;
 pub use downloads::{
     Active, Downloads, DownloadsChanged, Pending, Progress, Remaining, Subject, downloaded,
 };
-pub use drm::{CdmState, Drm};
 pub use equalizer::{DeviceRule, Equalizer, RuleDevice, Sound};
 pub use folder::FolderShuffle;
 pub use genre::{BrowsePage, GenreDetails, Genres};
@@ -304,7 +302,6 @@ pub struct Sonora {
     pub cover: Entity<Cover>,
     pub devices: Entity<Devices>,
     pub downloads: Entity<Downloads>,
-    pub drm: Entity<Drm>,
     pub equalizer: Entity<Equalizer>,
     pub library: Entity<Library>,
     pub links: Entity<Links>,
@@ -480,7 +477,6 @@ pub fn init(
             cx,
         )
     });
-    let drm = cx.new(|cx| Drm::new(session.clone(), io.clone(), cx));
     let updates = cx.new(|cx| Updates::new(settings.clone(), io.clone(), cx));
     let requirements = cx.new(|cx| {
         Requirements::new(
@@ -543,7 +539,6 @@ pub fn init(
         cover,
         devices,
         downloads,
-        drm,
         equalizer,
         library,
         links,

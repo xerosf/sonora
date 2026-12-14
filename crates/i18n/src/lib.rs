@@ -2,7 +2,6 @@ mod language;
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use fluent_bundle::concurrent::FluentBundle;
@@ -10,18 +9,14 @@ use fluent_bundle::{FluentResource, FluentValue};
 use gpui::SharedString;
 
 pub use fluent_bundle::FluentArgs;
-pub use language::{AUTO, Language, resolve};
+pub use language::Language;
 
 /// A locale bundle that can be shared across threads.
 type Bundle = FluentBundle<FluentResource>;
 
-static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-/// One bundle per locale, each parsed the first time a lookup needs it. An ordinary run only
-/// ever parses the active language and the English fallback.
-static BUNDLES: [OnceLock<Bundle>; Language::ALL.len()] =
-    [const { OnceLock::new() }; Language::ALL.len()];
+/// The English bundle, parsed the first time a lookup needs it.
+static BUNDLE: OnceLock<Bundle> = OnceLock::new();
 /// Keys already reported missing from English, so a key that renders every frame warns once.
-/// Keys with an English fallback bypass this lock.
 static UNKNOWN: Mutex<BTreeSet<Box<str>>> = Mutex::new(BTreeSet::new());
 
 pub trait Value<'a> {
@@ -77,21 +72,11 @@ macro_rules! t {
 }
 
 pub fn language() -> Language {
-    Language::ALL[ACTIVE.load(Ordering::Relaxed)]
-}
-
-pub fn set(language: Language) {
-    ACTIVE.store(language as usize, Ordering::Relaxed);
+    Language::English
 }
 
 pub fn lookup(key: &str, args: Option<&FluentArgs>) -> SharedString {
-    let active = language();
-    if let Some(text) = format(active, key, args) {
-        return text;
-    }
-    if active != Language::English
-        && let Some(text) = format(Language::English, key, args)
-    {
+    if let Some(text) = format(key, args) {
         return text;
     }
     warn_unknown(key);
@@ -99,13 +84,7 @@ pub fn lookup(key: &str, args: Option<&FluentArgs>) -> SharedString {
 }
 
 pub fn translate(key: &str) -> SharedString {
-    let active = language();
-    if let Some(text) = format(active, key, None) {
-        return text;
-    }
-    if active != Language::English
-        && let Some(text) = format(Language::English, key, None)
-    {
+    if let Some(text) = format(key, None) {
         return text;
     }
     SharedString::from(key.to_owned())
@@ -123,10 +102,8 @@ fn warn_unknown(key: &str) {
     log::warn!("i18n: {key} is missing from English");
 }
 
-fn format(language: Language, key: &str, args: Option<&FluentArgs>) -> Option<SharedString> {
-    let bundle = BUNDLES
-        .get(language as usize)?
-        .get_or_init(|| bundle(language));
+fn format(key: &str, args: Option<&FluentArgs>) -> Option<SharedString> {
+    let bundle = BUNDLE.get_or_init(bundle);
     let pattern = bundle.get_message(key)?.value()?;
 
     let mut errors = Vec::new();
@@ -134,14 +111,15 @@ fn format(language: Language, key: &str, args: Option<&FluentArgs>) -> Option<Sh
     for error in &errors {
         log::warn!("i18n: cannot format {key}: {error}");
     }
-    // The bundles are never dropped, so a message with nothing to fill in is shared as is.
+    // The bundle is never dropped, so a message with nothing to fill in is shared as is.
     Some(match text {
         Cow::Borrowed(text) => SharedString::new_static(text),
         Cow::Owned(text) => SharedString::from(text),
     })
 }
 
-fn bundle(language: Language) -> Bundle {
+fn bundle() -> Bundle {
+    let language = Language::English;
     let mut bundle = FluentBundle::new_concurrent(vec![language.tag()]);
     bundle.set_use_isolating(false);
 
@@ -162,40 +140,10 @@ fn bundle(language: Language) -> Bundle {
             }
         }
     }
-    if log::log_enabled!(log::Level::Warn) {
-        let untranslated = untranslated(language, &bundle);
-        if !untranslated.is_empty() {
-            log::warn!(
-                "i18n: {} draws {} keys in English",
-                language.id(),
-                untranslated.len()
-            );
-            log::debug!(
-                "i18n: {} draws these keys in English: {}",
-                language.id(),
-                untranslated.join(", ")
-            );
-        }
-    }
     bundle
 }
 
-/// Finds the keys that fall back to English in this locale.
-fn untranslated(language: Language, bundle: &Bundle) -> Vec<&'static str> {
-    if language == Language::English {
-        return Vec::new();
-    }
-    ids(Language::English)
-        .filter(|key| {
-            bundle
-                .get_message(key)
-                .and_then(|message| message.value())
-                .is_none()
-        })
-        .collect()
-}
-
-/// Every message id the FTL files of `language` define.
+#[cfg(test)]
 fn ids(language: Language) -> impl Iterator<Item = &'static str> {
     language
         .sources()
@@ -203,8 +151,7 @@ fn ids(language: Language) -> impl Iterator<Item = &'static str> {
         .flat_map(|&(_, source)| messages(source))
 }
 
-/// Finds message ids in Fluent source. Each starts at the beginning of a line with an
-/// identifier followed by `=`.
+#[cfg(test)]
 fn messages(source: &'static str) -> impl Iterator<Item = &'static str> {
     source.lines().filter_map(|line| {
         let end = line
@@ -236,45 +183,18 @@ mod tests {
     }
 
     #[test]
-    fn no_locale_invents_a_key() {
-        let english = keys(Language::English);
-
-        for language in Language::ALL {
-            let extra: Vec<&str> = keys(language)
-                .into_iter()
-                .filter(|key| !english.contains(key))
-                .collect();
-
-            assert!(extra.is_empty(), "{} has extra {extra:?}", language.id());
-        }
-    }
-
-    #[test]
     fn every_message_resolves() {
-        for language in Language::ALL {
-            for key in keys(language) {
-                assert!(format(language, key, None).is_some(), "{key} has no value");
-            }
+        for key in keys(Language::English) {
+            assert!(format(key, None).is_some(), "{key} has no value");
         }
     }
 
     #[test]
     fn plurals_pick_the_right_category() {
-        let cases = [
-            (Language::English, ["1 song", "2 songs", "5 songs"]),
-            (Language::Russian, ["1 трек", "2 трека", "5 треков"]),
-            (Language::Ukrainian, ["1 трек", "2 треки", "5 треків"]),
-            (Language::Polish, ["1 utwór", "2 utwory", "5 utworów"]),
-            (Language::Czech, ["1 skladba", "2 skladby", "5 skladeb"]),
-            (Language::Persian, ["1 آهنگ", "2 آهنگ", "5 آهنگ"]),
-        ];
-
-        for (language, expected) in cases {
-            for (count, text) in [1, 2, 5].into_iter().zip(expected) {
-                let mut args = FluentArgs::new();
-                args.set("count", count);
-                assert_eq!(format(language, "count-songs", Some(&args)).unwrap(), text);
-            }
+        for (count, text) in [(1, "1 song"), (2, "2 songs"), (5, "5 songs")] {
+            let mut args = FluentArgs::new();
+            args.set("count", count);
+            assert_eq!(format("count-songs", Some(&args)).unwrap(), text);
         }
     }
 

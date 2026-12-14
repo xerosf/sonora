@@ -4419,23 +4419,14 @@ impl Playback {
                 match exhausted {
                     true => {
                         log::warn!("playback: {FAILURE_LIMIT} tracks failed in a row, stopping");
-                        match timed_out || !self.module_suspect(cx) {
-                            true => Toasts::show(
-                                Outcome::Failed,
-                                match timed_out {
-                                    true => "toast-playback-timed-out",
-                                    false => "toast-playback-stopped",
-                                },
-                                cx,
-                            ),
-                            false => {
-                                let toast = Toast::new(Outcome::Failed, "toast-widevine-failed")
-                                    .note("toast-widevine-borrowed")
-                                    .open("nav-settings", Target::PlaybackSettings)
-                                    .lasting();
-                                Toasts::post(toast, cx);
-                            }
-                        }
+                        Toasts::show(
+                            Outcome::Failed,
+                            match timed_out {
+                                true => "toast-playback-timed-out",
+                                false => "toast-playback-stopped",
+                            },
+                            cx,
+                        );
                     }
                     false => Toasts::linked(
                         Outcome::Failed,
@@ -4466,15 +4457,6 @@ impl Playback {
             BackendEvent::Blocked => self.network_blocked(cx),
         }
         cx.notify();
-    }
-
-    /// Whether failing tracks point at the Widevine module: the current provider needs one,
-    /// and the one in use is a browser's copy rather than one the user downloaded.
-    fn module_suspect(&self, cx: &App) -> bool {
-        self.session.read(cx).wants_drm()
-            && cx
-                .try_global::<Sonora>()
-                .is_some_and(|sonora| sonora.drm.read(cx).borrowed())
     }
 
     /// Drops the streaming engine and everything derived from its session on sign-out. A local

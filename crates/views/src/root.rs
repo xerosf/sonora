@@ -40,7 +40,6 @@ use crate::shared::shelved::routed;
 use crate::shared::smart_playlist::SmartPlaylistEditor;
 use crate::shared::tag_editor::TagEditor;
 use crate::shared::tracks::{LIBRARY_COLUMNS, album_columns};
-use crate::shared::widevine::WidevinePrompt;
 use crate::shells::Shell;
 use crate::shells::workspace::Workspace;
 use crate::{
@@ -100,7 +99,6 @@ struct Dialogs {
     smart_playlist_editor: Entity<SmartPlaylistEditor>,
     tag_editor: Entity<TagEditor>,
     confirm: Entity<Confirm>,
-    widevine: Entity<WidevinePrompt>,
     jam_join: Entity<JamJoin>,
     jam_code: Entity<JamCode>,
     session_join: Entity<SessionJoin>,
@@ -114,7 +112,6 @@ impl Dialogs {
             smart_playlist_editor: SmartPlaylistEditor::entity(cx),
             tag_editor: TagEditor::entity(cx),
             confirm: Confirm::entity(cx),
-            widevine: cx.new(WidevinePrompt::new),
             jam_join: cx.new(JamJoin::new),
             jam_code: cx.new(JamCode::new),
             session_join: cx.new(SessionJoin::new),
@@ -129,7 +126,6 @@ impl Dialogs {
             overlays.mount(&self.smart_playlist_editor, window, cx),
             overlays.mount(&self.tag_editor, window, cx),
             overlays.mount(&self.confirm, window, cx),
-            overlays.mount(&self.widevine, window, cx),
             overlays.mount(&self.jam_join, window, cx),
             overlays.mount(&self.jam_code, window, cx),
             overlays.mount(&self.session_join, window, cx),
@@ -997,20 +993,14 @@ impl Root {
         }));
     }
 
-    /// The font the window is set in, built again only once a different font is chosen or Persian
-    /// is turned on or off, since Persian swaps the bundled interface font.
+    /// The font the window is set in, built again only once a different font is chosen.
     fn font(&mut self, cx: &App) -> Font {
         let chosen = Sonora::global(cx).settings.read(cx).font();
-        let persian = i18n::language() == i18n::Language::Persian;
-        let key = match persian {
-            true => format!("{chosen}:fa"),
-            false => chosen.to_owned(),
-        };
         match &self.font {
-            Some((name, font)) if *name == key => font.clone(),
+            Some((name, font)) if name == chosen => font.clone(),
             _ => {
-                let font = ui_font(chosen, persian);
-                self.font = Some((key, font.clone()));
+                let font = ui_font(chosen);
+                self.font = Some((chosen.to_owned(), font.clone()));
                 font
             }
         }
@@ -1261,11 +1251,7 @@ const UI_FONT: &str = "Inter";
 /// the interface font.
 pub(crate) const HANGUL_FONT: &str = "Sonora Hangul";
 
-/// The embedded font that takes over from Inter while Persian is active. Persian text that falls
-/// back from Inter keeps Inter's line metrics and sits too low in buttons.
-const VAZIRMATN: &str = "Vazirmatn";
-
-const SCRIPTS: [&str; 20] = [
+const SCRIPTS: [&str; 19] = [
     HANGUL_FONT,
     "Source Han Sans",
     "Noto Sans CJK JP",
@@ -1273,7 +1259,6 @@ const SCRIPTS: [&str; 20] = [
     "Noto Sans CJK TC",
     "Noto Sans CJK KR",
     "Noto Sans Arabic",
-    VAZIRMATN,
     "Noto Sans Hebrew",
     "Noto Sans Thai",
     "Noto Sans Devanagari",
@@ -1288,14 +1273,11 @@ const SCRIPTS: [&str; 20] = [
     "Segoe UI Emoji",
 ];
 
-fn ui_font(chosen: &str, persian: bool) -> Font {
+fn ui_font(chosen: &str) -> Font {
     match chosen == SYSTEM_FONT {
         true => Font {
             fallbacks: Some(scripts(false).clone()),
-            ..font(match persian {
-                true => VAZIRMATN,
-                false => UI_FONT,
-            })
+            ..font(UI_FONT)
         },
         false => Font {
             fallbacks: Some(scripts(true).clone()),

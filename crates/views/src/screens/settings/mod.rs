@@ -9,12 +9,12 @@ use gpui::{
     MouseDownEvent, Pixels, Render, ScrollHandle, SharedString, Subscription, Task, Window, canvas,
     div, point, px,
 };
-use i18n::{Language, t};
+use i18n::t;
 use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
 use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
-    AppSettings, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
+    AppSettings, Contributors, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
     SessionState, Sleep, Sonora, Updates,
 };
 use ui::FocusAfterFrame as _;
@@ -69,8 +69,7 @@ const SUGGESTED: usize = 6;
 const MARK_HOLD: Duration = Duration::from_millis(1400);
 /// How long that light takes to fade once it has held, before the listener's pace stretches it.
 const MARK_FADE: Duration = Duration::from_millis(900);
-/// The picker keys the page's render watches, shared with the rows that open them.
-const LANGUAGES: &str = "languages";
+/// The picker key the page's render watches, shared with the row that opens it.
 const TYPEFACES: &str = "typefaces";
 /// The shortcut that puts the caret in the search field, whose key the field shows.
 const OPEN_FILTER: &str = "open-filter";
@@ -134,7 +133,6 @@ enum Slot {
     StreamQuality,
     StreamFormat,
     StreamBitrate,
-    Widevine,
     OutputDevice,
     OutputFailure,
     SampleRate,
@@ -163,7 +161,6 @@ enum Slot {
     Provider,
     Panels,
     RowSize,
-    Language,
     Tray,
     TrayIcon,
     NowPlayingOnFileOpen,
@@ -245,7 +242,6 @@ pub struct SettingsView {
     /// Measures the cache and the downloads again every so often while the storage section's
     /// tab is on screen, since tracks are kept and evicted as they play. None on every other page.
     storage: Option<Task<()>>,
-    drm: Entity<Drm>,
     equalizer: Entity<Equalizer>,
     settings: Entity<AppSettings>,
     outputs: Entity<Outputs>,
@@ -315,7 +311,7 @@ pub struct SettingsView {
     /// The provider whose sign-in choice is up, by slug and name.
     sign_in_for: Option<(&'static str, &'static str)>,
     /// Holds the key focus while a dialog is up, so escape reaches the page and closes it,
-    /// and is where the language and typeface pickers put it back when they close.
+    /// and is where the typeface picker puts it back when it closes.
     focus: FocusHandle,
     /// Whether the focus has already been taken for the dialog that is up.
     grabbed: bool,
@@ -343,7 +339,6 @@ pub struct SettingsView {
     /// The account the open picker lists the libraries of. The picker closes when the account
     /// that can be limited changes under it, so its ticks never reach another account.
     library_account: Option<&'static str>,
-    languages: SearchPopup,
     typefaces: SearchPopup,
     typeface_faced: RefCell<HashSet<SharedString>>,
     installed: Option<Vec<SharedString>>,
@@ -372,7 +367,6 @@ impl SettingsView {
     ) -> Self {
         let settings = Sonora::global(cx).settings.clone();
         let scrobbling = Sonora::global(cx).scrobbling.clone();
-        let drm = Sonora::global(cx).drm.clone();
         let equalizer = Sonora::global(cx).equalizer.clone();
         let outputs = Sonora::global(cx).outputs.clone();
         let updates = Sonora::global(cx).updates.clone();
@@ -382,7 +376,6 @@ impl SettingsView {
         let contributors = cx.new(|_| Contributors::default());
         cx.observe(&contributors, |this, _, cx| this.remeasure(cx))
             .detach();
-        cx.observe(&drm, |this, _, cx| this.remeasure(cx)).detach();
         cx.observe(&equalizer, |this, _, cx| this.remeasure(cx))
             .detach();
         cx.observe(&outputs, |this, _, cx| this.remeasure(cx))
@@ -416,12 +409,6 @@ impl SettingsView {
             .detach();
         let me = cx.entity_id();
         let focus = cx.focus_handle();
-        let languages = SearchPopup::new("settings-language-search", me, focus.clone(), cx);
-        cx.observe(&languages.input(), |this, _, cx| {
-            this.languages.changed(cx);
-            cx.notify();
-        })
-        .detach();
         let typefaces = SearchPopup::new("settings-typeface-search", me, focus.clone(), cx);
         cx.observe(&typefaces.input(), |this, _, cx| {
             this.typefaces.changed(cx);
@@ -491,7 +478,6 @@ impl SettingsView {
             update_spin: RefCell::default(),
             storage: None,
             playback,
-            drm,
             equalizer,
             settings,
             outputs,
@@ -541,7 +527,6 @@ impl SettingsView {
             sessions_server,
             cover_server,
             scrobble_prompt: None,
-            languages,
             typefaces,
             typeface_faced: RefCell::new(HashSet::new()),
             installed: None,
@@ -1004,7 +989,6 @@ impl SettingsView {
             Slot::Provider => (t!("settings-provider"), t!("settings-provider-detail")),
             Slot::Panels => (t!("panels-customize"), t!("settings-panels-detail")),
             Slot::RowSize => (t!("settings-row-size"), t!("settings-row-size-detail")),
-            Slot::Language => (t!("settings-language"), t!("settings-language-detail")),
             Slot::Tray => (
                 t!("settings-close-to-tray"),
                 t!("settings-close-to-tray-detail"),
@@ -1194,7 +1178,6 @@ impl SettingsView {
             ),
             Slot::Sleep => (t!("settings-sleep"), t!("settings-sleep-detail")),
             Slot::StayAwake => (t!("settings-stay-awake"), t!("settings-stay-awake-detail")),
-            Slot::Widevine => (t!("settings-widevine"), self.widevine_detail(cx)),
             Slot::OutputDevice => (
                 t!("settings-output-device"),
                 t!("settings-output-device-detail"),
@@ -1319,7 +1302,6 @@ impl SettingsView {
             Slot::Provider => self.provider_row(cx),
             Slot::Panels => self.panels_row(cx),
             Slot::RowSize => self.row_size_row(cx),
-            Slot::Language => self.language_row(cx),
             Slot::Tray => self.tray_row(cx),
             Slot::TrayIcon => self.tray_icon_row(cx),
             Slot::NowPlayingOnFileOpen => self.now_playing_on_file_open_row(cx),
@@ -1379,7 +1361,6 @@ impl SettingsView {
             Slot::SampleRate => self.sample_rate_row(cx),
             Slot::Buffer => self.buffer_row(cx),
             Slot::MatchRate => self.match_rate_row(cx),
-            Slot::Widevine => self.widevine_row(cx),
             Slot::Equalizer => self.equalizer_row(cx),
             Slot::LyricsSources => self.lyrics_sources_row(cx),
             Slot::LyricsPriority => self.lyrics_priority(cx),
@@ -1867,19 +1848,6 @@ impl Render for SettingsView {
             self.lyrics_drop_gap = None;
         }
         self.load_fonts(cx);
-
-        let picking_languages = self.popovers.shows(LANGUAGES);
-        if picking_languages {
-            let chosen_language = self.settings.read(cx).language();
-            let language_selected = Language::ALL
-                .into_iter()
-                .position(|language| language.id() == chosen_language)
-                .map(|place| place + 1)
-                .or(Some(0));
-            self.languages.sync(true, language_selected, window, cx);
-        } else {
-            self.languages.sync(false, None, window, cx);
-        }
 
         if self.popovers.shows(TYPEFACES) {
             let chosen_typeface = self.settings.read(cx).font();

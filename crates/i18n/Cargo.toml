@@ -8,7 +8,6 @@ license.workspace = true
 fluent-bundle.workspace = true
 gpui.workspace = true
 log.workspace = true
-sys-locale.workspace = true
 unic-langid.workspace = true
 
 [build-dependencies]

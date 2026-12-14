@@ -5,15 +5,12 @@
 
 pub mod ai_lists;
 pub mod calendar;
-pub mod cenc;
 pub mod challenge;
 pub mod connect;
 pub mod cover;
 pub mod credentials;
-pub mod drm;
 pub mod escape;
 pub mod features;
-pub mod hls;
 mod item_id;
 pub mod link;
 mod models;
@@ -1475,11 +1472,6 @@ pub trait MusicProvider: Send + Sync {
     /// name; one that is only the user's own files says what the files are instead.
     fn listening_to(&self) -> &'static str {
         self.name()
-    }
-    /// Whether this provider's tracks need the Widevine module to play. The app fetches the
-    /// module once such a provider has an account, and does not go near it otherwise.
-    fn protected(&self) -> bool {
-        false
     }
     /// Whether the artwork urls this provider hands out can be given to another service. A path
     /// on disk means nothing elsewhere, and a self-hosted url carries the credentials that fetch

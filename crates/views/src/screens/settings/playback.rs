@@ -4,16 +4,14 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, MouseUpEvent, SharedString, Window, div, relative};
 use i18n::t;
-use music::drm::Origin;
 use music::features::{AiMarks, SkipSegments, Transcodes};
 use music::{Codec, Encoding, Offer, Quality, Transcode};
-use state::{CdmState, Shelf, Sleep};
-use ui::{ActiveTheme as _, Button, Label, MenuItem, OptionCard, Picker, Scrubber, Switch, Text};
+use state::{Shelf, Sleep};
+use ui::{ActiveTheme as _, Label, MenuItem, OptionCard, Picker, Scrubber, Switch, Text};
 
 use super::Row;
 use super::rows::{Announced as _, grid};
 use super::{Group, SettingsView, Slot};
-use crate::shared::confirm::{Confirm, Kind};
 
 /// How many quality cards a row is laid out for, however few levels a service has.
 const QUALITY_COLUMNS: usize = 4;
@@ -57,18 +55,9 @@ impl SettingsView {
                     .rows([Slot::StreamFormat, Slot::StreamBitrate]),
             );
         }
-        if self.drm.read(cx).shown(cx) {
-            groups.push(Group::new("settings-group-protected").rows([Slot::Widevine]));
-        }
         groups.extend(self.sessions_groups(cx));
         groups.extend(self.connect_groups(cx));
         groups
-    }
-
-    /// The detail of the Widevine row for its state, which a search reads.
-    pub(super) fn widevine_detail(&self, cx: &App) -> SharedString {
-        let (detail, _) = widevine_copy(self.drm.read(cx).state());
-        i18n::lookup(detail, None)
     }
 
     pub(super) fn playback_row(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -377,93 +366,6 @@ impl SettingsView {
             );
 
         Row::new(t!("settings-sleep"), control).into_any_element()
-    }
-
-    /// The Widevine module row, which only appears while the current provider is one whose
-    /// tracks need the module and this build has a host for one. Sonora uses a browser's copy
-    /// when one is here and otherwise offers Google's download, so the row says where that
-    /// stands. The download is offered by hand whenever Google's copy is not the one in use,
-    /// because a browser's copy can be one this host cannot open. While the download is on
-    /// offer the explanation wraps below the row, the one description the settings keep, since
-    /// pressing Download is the consent to fetching Google's module.
-    pub(super) fn widevine_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let state = self.drm.read(cx).state().clone();
-        let (detail, note) = widevine_copy(&state);
-        let offerable = matches!(
-            state,
-            CdmState::Declined | CdmState::Missing | CdmState::Ready(Origin::Installed)
-        );
-        let removable = matches!(state, CdmState::Ready(Origin::Fetched));
-        let detail = i18n::lookup(detail, None);
-
-        let action = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .text_color(theme.muted_foreground)
-            .text_size(theme.text(Text::Label))
-            .child(Label::new(i18n::lookup(note, None)).spoken("settings-widevine-note"))
-            .when(offerable, |row| {
-                row.child(
-                    Button::new("fetch-widevine")
-                        .label(t!("settings-widevine-fetch"))
-                        .small()
-                        .outline()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.drm.update(cx, |drm, cx| drm.download(cx));
-                        })),
-                )
-            })
-            .when(removable, |row| {
-                row.child(
-                    Button::new("uninstall-widevine")
-                        .label(t!("settings-widevine-uninstall"))
-                        .small()
-                        .ghost()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let drm = this.drm.clone();
-                            Confirm::ask(
-                                Kind::Widevine,
-                                move |cx| drm.update(cx, |drm, cx| drm.uninstall(cx)),
-                                cx,
-                            );
-                        })),
-                )
-            });
-
-        let row = super::Row::new(t!("settings-widevine"), action.into_any_element());
-        match offerable {
-            true => row.detail(detail),
-            false => row,
-        }
-        .into_any_element()
-    }
-}
-
-/// What the Widevine row says: the detail key for its state, and the note beside it.
-/// Shared by the row and its search entry.
-pub(super) fn widevine_copy(state: &CdmState) -> (&'static str, &'static str) {
-    match state {
-        CdmState::Looking => ("settings-widevine-detail", "settings-looking"),
-        CdmState::Ready(Origin::Configured) => {
-            ("settings-widevine-detail", "settings-widevine-configured")
-        }
-        CdmState::Ready(Origin::Installed) => {
-            ("settings-widevine-detail", "settings-widevine-installed")
-        }
-        CdmState::Ready(Origin::Fetched) => {
-            ("settings-widevine-detail", "settings-widevine-fetched")
-        }
-        CdmState::Wanted | CdmState::Offered(_) => {
-            ("settings-widevine-none", "settings-widevine-asking")
-        }
-        CdmState::Offering => ("settings-widevine-none", "settings-downloading"),
-        CdmState::Installing => ("settings-widevine-none", "settings-installing"),
-        CdmState::Declined | CdmState::Missing => {
-            ("settings-widevine-none", "settings-widevine-missing")
-        }
     }
 }
 

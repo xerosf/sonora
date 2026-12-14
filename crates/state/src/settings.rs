@@ -434,11 +434,10 @@ struct Values {
     keybinds: BTreeMap<String, Vec<String>>,
 }
 
-/// The `[general]` table: language, the first screen and how Sonora sits on the desktop.
+/// The `[general]` table: the first screen and how Sonora sits on the desktop.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct General {
-    language: String,
     #[serde(default = "system_font")]
     font: String,
     startup: String,
@@ -900,7 +899,6 @@ enum SettingsSave {
 impl Default for General {
     fn default() -> Self {
         Self {
-            language: i18n::AUTO.to_owned(),
             font: system_font(),
             startup: DEFAULT_STARTUP.to_owned(),
             provider: None,
@@ -1880,10 +1878,6 @@ impl AppSettings {
         self.state.radio
     }
 
-    pub fn language(&self) -> &str {
-        &self.values.general.language
-    }
-
     pub fn font(&self) -> &str {
         &self.values.general.font
     }
@@ -2793,13 +2787,6 @@ impl AppSettings {
         self.schedule_state_save(cx);
     }
 
-    pub fn set_language(&mut self, language: impl Into<String>, cx: &mut Context<Self>) {
-        self.values.general.language = language.into();
-        i18n::set(i18n::resolve(&self.values.general.language));
-        cx.refresh_windows();
-        self.schedule_save(cx);
-    }
-
     pub fn set_font(&mut self, font: impl Into<String>, cx: &mut Context<Self>) {
         let font = font.into();
         if self.values.general.font == font {
@@ -3569,9 +3556,6 @@ impl AppSettings {
     /// Pushes the globals that the setters push themselves, for whatever a reload changed.
     fn push_globals(&self, previous: &Values, cx: &mut App) {
         let now = &self.values;
-        if previous.general.language != now.general.language {
-            i18n::set(i18n::resolve(&now.general.language));
-        }
         if previous.appearance.icons != now.appearance.icons {
             icons::set(&now.appearance.icons);
         }

@@ -2,10 +2,6 @@
 
 This unofficial fork of [Sonora](https://github.com/sonorahq/sonora) plays YouTube Music and local audio files. Guest mode supports browsing, but YouTube may require sign-in for playback. You can also open a file directly or add music folders in Settings.
 
-## What changed
-
-On December 13, 2026, [xerosf](https://github.com/xerosf) modified [Sonora 0.53.0](https://github.com/sonorahq/sonora/tree/17f89243016a5de3fe2b9241c39ca1f4f11e2103) to keep only YouTube Music and local playback. The fork removes the other streaming providers, internet radio and external lyrics services. It retains Sonora’s name and icon, and checks this fork for releases. The upstream project does not publish or support these builds.
-
 ## Install on Linux
 
 Download `sonora-linux-x86_64.tar.gz` and `SHA256SUMS` from [this fork’s latest release](https://github.com/xerosf/sonora/releases/latest). The build was tested on Fedora 45 x86-64. It uses system libraries and needs a Vulkan driver. Browser sign-in uses WebKitGTK.
@@ -41,42 +37,6 @@ With Sonora running, use `./target/release/sonora providers` to list streaming a
 > Sonora is not designed to circumvent subscriptions or other restrictions put in place by music streaming platforms. If the service demands that you have a valid subscription in order to play back their tracks, so will Sonora.
 >
 > Features aimed at ripping, downloading, distributing, or gaining access to protected streaming content are out of scope for the project.
-
-### Optimize for this Linux machine
-
-Quit Sonora, then run `rustup component add llvm-tools-preview` and `./scripts/build-pgo.sh` in the build environment. The script builds twice. When the training window opens, play music and browse your library as usual, then press Ctrl+Q. The session uses your normal Sonora profile.
-
-The second build uses the collected execution counts and targets this CPU. Run it with `./target/pgo/sonora`. The script leaves your installed app and the portable release build unchanged. Use the portable build when distributing Sonora to other machines.
-
-## Translations
-
-<!-- i18n:start -->
-
-| Language | Translated | Coverage |
-| --- | --- | --- |
-| English (`en-US`) | 1685/1685 | 100% |
-| Deutsch (`de`) | 1440/1685 | 85% |
-| Español (`es`) | 1685/1685 | 100% |
-| Català (`ca`) | 1447/1685 | 86% |
-| Français (`fr`) | 1414/1685 | 84% |
-| Italiano (`it`) | 1414/1685 | 84% |
-| Bahasa Indonesia (`id`) | 1599/1685 | 95% |
-| 日本語 (`ja`) | 1414/1685 | 84% |
-| 한국어 (`ko`) | 1685/1685 | 100% |
-| Русский (`ru`) | 1485/1685 | 88% |
-| Українська (`uk`) | 1433/1685 | 85% |
-| Polski (`pl`) | 1414/1685 | 84% |
-| Čeština (`cs`) | 1515/1685 | 90% |
-| Português (Brasil) (`pt-BR`) | 1414/1685 | 84% |
-| Português (Portugal) (`pt-PT`) | 1414/1685 | 84% |
-| 简体中文 (`zh-CN`) | 1414/1685 | 84% |
-| 繁體中文 (`zh-TW`) | 1684/1685 | 100% |
-| Türkçe (`tr`) | 1664/1685 | 99% |
-| Shqip (`sq`) | 1414/1685 | 84% |
-| Tiếng Việt (`vi`) | 1414/1685 | 84% |
-| فارسی (`fa`) | 1511/1685 | 90% |
-
-<!-- i18n:end -->
 
 ## Credits
 

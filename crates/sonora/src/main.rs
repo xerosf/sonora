@@ -53,16 +53,6 @@ fn main() -> ExitCode {
     if let Some(code) = webview::probed() {
         exit(code);
     }
-    // The Widevine host is this executable started again by the app. It must not claim the
-    // instance socket, write the app's log file or start a runtime or a window.
-    if let Some(module) = music::drm::hosted() {
-        logging::console();
-        if let Err(error) = music::drm::host(&module) {
-            log::error!("widevine: the cdm host failed: {error:#}");
-            exit(1);
-        }
-        return ExitCode::SUCCESS;
-    }
     // A command for the running Sonora is sent and answered here, without a log file, a
     // runtime or a window. Older macOS adds a `-psn_` argument to a Finder launch.
     let args = std::env::args_os()
@@ -151,19 +141,17 @@ fn main() -> ExitCode {
             .unwrap_or(Screen::Home)
             .destination();
         router::init(start, cx);
-        let (look, overrides, language, pack, stillness, pace, remembered) = {
+        let (look, overrides, pack, stillness, pace, remembered) = {
             let settings = Sonora::global(cx).settings.read(cx);
             (
                 settings.look(),
                 settings.theme_overrides(),
-                settings.language().to_owned(),
                 settings.icons().to_owned(),
                 settings.stillness(),
                 settings.pace(),
                 settings.system_theme(),
             )
         };
-        i18n::set(i18n::resolve(&language));
         icons::set(&pack);
         ui::motion::apply(stillness, pace, cx);
         ui::refresh_primary_paste(cx);

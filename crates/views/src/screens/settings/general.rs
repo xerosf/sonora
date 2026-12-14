@@ -1,13 +1,12 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString};
-use i18n::{Language, t};
+use i18n::t;
 use router::Screen;
 use state::Source;
 use ui::{MenuItem, Picker, Switch};
 
 use super::Row;
-use super::{Group, LANGUAGES, SettingsView, Slot};
-use crate::shared::popups::matches_query;
+use super::{Group, SettingsView, Slot};
 
 const STARTUP: &str = "startup";
 const PROVIDER: &str = "provider";
@@ -21,7 +20,6 @@ impl SettingsView {
                 Slot::LaunchAtLogin,
                 Slot::Startup,
                 Slot::Provider,
-                Slot::Language,
             ]),
             Group::new("settings-group-window")
                 .rows([Slot::Tray, Slot::TrayIcon, Slot::NowPlayingOnFileOpen])
@@ -129,64 +127,6 @@ impl SettingsView {
         }
 
         Row::picker(t!("settings-provider"), picker).into_any_element()
-    }
-
-    pub(super) fn language_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let chosen = self.settings.read(cx).language().to_owned();
-        let current = match Language::from_id(&chosen) {
-            Some(language) => SharedString::from(language.label()),
-            None => t!("settings-language-system"),
-        };
-
-        let asked = self.languages.query();
-        let entries = std::iter::once((i18n::AUTO, t!("settings-language-system")))
-            .chain(
-                Language::ALL
-                    .into_iter()
-                    .map(|language| (language.id(), SharedString::from(language.label()))),
-            )
-            .filter(|(id, label)| matches_query(id, label, &asked))
-            .collect::<Vec<_>>();
-        let barren = entries.is_empty();
-        let count = entries.len();
-        let cursor = self.languages.cursor(count);
-        let submitted = entries.clone();
-
-        let picker = Picker::new(LANGUAGES, &self.popovers, current)
-            .name(t!("settings-language"))
-            .width(Picker::WIDE)
-            .menu(self.languages.menu("languages-menu", Picker::WIDE))
-            .items(entries.into_iter().enumerate().map(|(place, (id, label))| {
-                MenuItem::new(id, label)
-                    .highlighted(place == cursor)
-                    .checked(chosen == id)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings
-                            .update(cx, |settings, cx| settings.set_language(id, cx));
-                        this.popovers.close();
-                        cx.notify();
-                    }))
-            }))
-            .when(barren, |picker| {
-                picker
-                    .item(MenuItem::new("language-empty", t!("settings-language-none")).disabled())
-            });
-        let picker = self.languages.controls(
-            picker,
-            count,
-            move |this, place, _, cx| {
-                let Some((id, _)) = submitted.get(place) else {
-                    return;
-                };
-                this.settings
-                    .update(cx, |settings, cx| settings.set_language(*id, cx));
-                this.popovers.close();
-                cx.notify();
-            },
-            cx,
-        );
-
-        Row::new(t!("settings-language"), picker).into_any_element()
     }
 
     pub(super) fn adaptive_menu_row(&self, cx: &mut Context<Self>) -> AnyElement {
