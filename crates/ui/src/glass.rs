@@ -39,6 +39,18 @@ pub fn popover_fill(cx: &App) -> Hsla {
 
 /// The frosted looks of a surface over what it floats on.
 pub trait Glass: Styled + Sized {
+    /// Styles chrome pinned over a page's scrolling content, a table's head or a page's compact
+    /// header. An opaque window takes a context menu's material, and a see-through one the
+    /// player bar's, since the menu's would read solid there. The caller asks `blurring` first.
+    /// Chrome that fades in fades its opacity rather than the blur's width: the renderer steps
+    /// between blur passes as a width grows, while the opacity mixes one blurred copy in evenly.
+    fn pinned_glass(self, cx: &App) -> Self {
+        match cx.theme().transparent {
+            true => self.bar_surface(cx),
+            false => self.popover_surface(cx),
+        }
+    }
+
     /// Styles the element as frosted glass: a faint popover fill over a hard blur of whatever
     /// it floats on. Over a flat colour the blur shows nothing, so the fill is all that
     /// separates the control from the page there. A site the blur setting reaches asks

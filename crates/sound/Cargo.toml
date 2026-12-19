@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+futures.workspace = true
 # `zeroize` wipes the key schedule of a sealed spool when it drops.
 aes = { workspace = true, features = ["zeroize"] }
 anyhow.workspace = true
@@ -35,6 +36,7 @@ rusty_aac.workspace = true
 rustfft.workspace = true
 serde.workspace = true
 symphonia.workspace = true
+symphonia-adapter-libopus.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 

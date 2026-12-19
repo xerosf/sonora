@@ -485,6 +485,9 @@ struct Appearance {
     /// How wide pages stretch on a wide window, by its id. See `PageWidth`.
     page_width: String,
     font_size: f32,
+    /// How many times larger than the display's own scale the whole interface draws, icons
+    /// and spacing included.
+    interface_scale: f32,
     /// Whether the app paints its frosted treatments. The key kept its old name, which stood
     /// for a blurred desktop behind the window, so a stored preference carries over.
     blur: bool,
@@ -606,6 +609,9 @@ struct Output {
 #[serde(default)]
 struct Equalizer {
     enabled: bool,
+    /// Whether the output is limited under full scale while the equalizer is on, so a boost can
+    /// play without a preamp turning everything down.
+    limiter: bool,
     /// The name of the profile that plays, empty for the unnamed one presets load into. An older
     /// Sonora stored a position here, which reads as empty.
     #[serde(deserialize_with = "read_profile_name")]
@@ -935,6 +941,7 @@ impl Default for Appearance {
             row_size: RowSize::default().id().to_owned(),
             page_width: PageWidth::default().id().to_owned(),
             font_size: DEFAULT_FONT_SIZE,
+            interface_scale: 1.,
             blur: true,
             fullscreen_controls_autohide: FullscreenControlsAutohide::Automatic.id().to_owned(),
             backdrops: true,
@@ -1128,7 +1135,11 @@ struct StateValues {
     shuffle: bool,
     repeat: Repeat,
     radio: bool,
-    provider: String,
+    /// The provider the last session signed in to, or `None` while nothing was ever chosen or
+    /// every account was signed out. It is left out of the saved value when `None`, so an older
+    /// build reads its own default instead of failing on a null.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<String>,
     tables: HashMap<String, Layout>,
     sorting: HashMap<String, Option<Sorting>>,
     filters: HashMap<String, HashMap<String, FilterValue>>,
@@ -1140,6 +1151,7 @@ struct StateValues {
     sidebar_pin_reversed: bool,
     resume: Option<Resume>,
     window: Option<Frame>,
+    mini_player: Option<Frame>,
     system_theme: String,
     /// The variant last chosen in each theme family, by family id.
     theme_variants: HashMap<String, String>,
@@ -1171,7 +1183,7 @@ impl Default for StateValues {
             shuffle: false,
             repeat: Repeat::Off,
             radio: true,
-            provider: "youtube".to_owned(),
+            provider: None,
             tables: HashMap::new(),
             sorting: HashMap::new(),
             filters: HashMap::new(),
@@ -1183,6 +1195,7 @@ impl Default for StateValues {
             sidebar_pin_reversed: false,
             resume: None,
             window: None,
+            mini_player: None,
             system_theme: ThemeKind::Dark.id().to_owned(),
             theme_variants: HashMap::new(),
             picks: Vec::new(),
@@ -1346,6 +1359,7 @@ pub struct AppSettings {
     /// Set from a runtime state change until the debounce stages it for writing.
     state_changed: bool,
     watch: Option<Subscription>,
+    mini_watch: Option<Subscription>,
     writable: bool,
     /// What `settings.toml` held when it was last read or written, so the watcher can tell our
     /// own writes from another program's and a save can edit the text in place.
@@ -1370,6 +1384,21 @@ pub struct Reloaded;
 impl EventEmitter<Reloaded> for AppSettings {}
 
 impl AppSettings {
+    /// How many times larger than the display's own scale the window draws everything.
+    pub fn interface_scale(&self) -> f32 {
+        self.values
+            .appearance
+            .interface_scale
+            .clamp(ui::MIN_SCALE, ui::MAX_SCALE)
+    }
+
+    /// Keeps `scale` to two decimals, so the file holds `1.1` rather than a float's tail.
+    pub fn set_interface_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let scale = (scale.clamp(ui::MIN_SCALE, ui::MAX_SCALE) * 100.).round() / 100.;
+        self.values.appearance.interface_scale = scale;
+        self.schedule_save(cx);
+    }
+
     /// Loads from the standard config and data paths.
     pub fn load(database: Database) -> Self {
         Self::load_from(settings_path(), StateStore::new(database))
@@ -1475,6 +1504,7 @@ impl AppSettings {
             save_position: None,
             state_changed: false,
             watch: None,
+            mini_watch: None,
             writable,
             disk,
             broken,
@@ -1882,12 +1912,16 @@ impl AppSettings {
         &self.values.general.font
     }
 
-    pub fn provider(&self) -> &str {
+    /// The provider to open at launch: the one picked for startup, or else the last one signed
+    /// in to. `None` means there is nothing to open and the sign-in page comes up. Older builds
+    /// wrote an empty slug for that, which reads as `None` too.
+    pub fn provider(&self) -> Option<&str> {
         self.values
             .general
             .provider
             .as_deref()
-            .unwrap_or(&self.state.provider)
+            .or(self.state.provider.as_deref())
+            .filter(|slug| !slug.is_empty())
     }
 
     /// The provider explicitly selected for startup, or `None` to restore the last-used provider.
@@ -2933,8 +2967,10 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
-    pub fn set_provider(&mut self, provider: impl Into<String>, cx: &mut Context<Self>) {
-        let provider = provider.into();
+    /// Remembers the provider a session signed in to, or forgets it with `None` once nothing is
+    /// left to open.
+    pub fn set_provider(&mut self, provider: Option<&str>, cx: &mut Context<Self>) {
+        let provider = provider.map(str::to_owned);
         if self.state.provider == provider {
             return;
         }
@@ -3183,6 +3219,23 @@ impl AppSettings {
         self.state.window = Some(frame);
         // Nothing draws the stored frame, so a move or resize wakes no observer.
         self.save_state_quietly(cx);
+    }
+
+    /// Saves the mini player's frame separately from the main window.
+    pub fn watch_mini_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keep_mini_frame(window, cx);
+        self.mini_watch = Some(cx.observe_window_bounds(window, |this, window, cx| {
+            this.keep_mini_frame(window, cx);
+        }));
+    }
+
+    fn keep_mini_frame(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let frame = Frame::of(window);
+        if !frame.sane() || self.state.mini_player == Some(frame) {
+            return;
+        }
+        self.state.mini_player = Some(frame);
+        self.schedule_state_save(cx);
     }
 
     /// Wakes observers and debounces a `settings.toml` write.
@@ -3585,6 +3638,37 @@ pub fn window_placement(least: Size<Pixels>, cx: &App) -> Option<(WindowBounds, 
 pub fn remember_window(window: &mut Window, cx: &mut App) {
     let settings = Sonora::global(cx).settings.clone();
     settings.update(cx, |settings, cx| settings.watch_window(window, cx));
+}
+
+/// Restores the mini player on a connected display, keeping its frame inside the usable area.
+pub fn mini_player_placement(least: Size<Pixels>, cx: &App) -> Option<(WindowBounds, DisplayId)> {
+    let frame = Sonora::global(cx).settings.read(cx).state.mini_player?;
+    if !frame.sane() {
+        return None;
+    }
+    let mut bounds = frame.placement(least).get_bounds();
+    let display = cx
+        .displays()
+        .into_iter()
+        .find(|display| display.bounds().contains(&bounds.center()))?;
+    let area = display.visible_bounds();
+    bounds.size.width = bounds.size.width.min(area.size.width);
+    bounds.size.height = bounds.size.height.min(area.size.height);
+    bounds.origin.x = bounds.origin.x.clamp(
+        area.origin.x,
+        (area.right() - bounds.size.width).max(area.origin.x),
+    );
+    bounds.origin.y = bounds.origin.y.clamp(
+        area.origin.y,
+        (area.bottom() - bounds.size.height).max(area.origin.y),
+    );
+    Some((WindowBounds::Windowed(bounds), display.id()))
+}
+
+/// Starts saving the mini player's position and size for the next launch.
+pub fn remember_mini_player(window: &mut Window, cx: &mut App) {
+    let settings = Sonora::global(cx).settings.clone();
+    settings.update(cx, |settings, cx| settings.watch_mini_player(window, cx));
 }
 
 /// Whether reloading `current` from disk would replace `ours`. A file that does not read is left
@@ -4269,7 +4353,7 @@ mod tests {
         let store = StateStore::new(Database::at(path));
         let state = StateValues {
             volume: 0.2,
-            provider: "youtube".to_owned(),
+            provider: Some("youtube".to_owned()),
             sidebar_right_open: true,
             pinned: vec![held("spotify", "album")],
             ..StateValues::default()
@@ -4279,9 +4363,23 @@ mod tests {
         let loaded = store.load().expect("state loads").expect("state exists");
 
         assert_eq!(loaded.volume, 0.2);
-        assert_eq!(loaded.provider, "youtube");
+        assert_eq!(loaded.provider.as_deref(), Some("youtube"));
         assert!(loaded.sidebar_right_open);
         assert_eq!(loaded.pinned.len(), 1);
+    }
+
+    /// A first launch remembers no provider, and saving that writes no `provider` key, so an
+    /// older build that expects a string falls back to its own default instead of a decode error.
+    #[test]
+    fn runtime_state_without_a_provider_leaves_the_key_out() {
+        let fresh = StateValues::default();
+        assert_eq!(fresh.provider, None);
+
+        let encoded = serde_json::to_value(&fresh).unwrap();
+        assert!(encoded.get("provider").is_none());
+
+        let decoded: StateValues = serde_json::from_str("{}").unwrap();
+        assert_eq!(decoded.provider, None);
     }
 
     fn ids(pinned: &[Held]) -> Vec<&str> {

@@ -1892,6 +1892,7 @@ mod tests {
             gain: 1.0,
             equalizer: sound::equalizer::EqualizerWriter::new(
                 false,
+                false,
                 sound::equalizer::Curve::bands(&[]),
             )
             .reader(),

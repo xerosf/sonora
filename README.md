@@ -29,6 +29,12 @@ cargo build --release --locked --package sonora
 
 With Sonora running, use `./target/release/sonora providers` to list streaming accounts and `./target/release/sonora current` to check playback.
 
+### Optimize for this Linux machine
+
+Quit Sonora, then run `rustup component add llvm-tools-preview` and `./scripts/build-pgo.sh` in the build environment. The script builds twice. When the training window opens, play music and browse your library as usual, then press Ctrl+Q. The session uses your normal Sonora profile.
+
+The second build uses the collected execution counts and targets this CPU. Run it with `./target/pgo/sonora`. The script leaves your installed app and the portable release build unchanged. Use the portable build when distributing Sonora to other machines.
+
 > [!IMPORTANT]
 > **Sonora is not a piracy tool.**
 >

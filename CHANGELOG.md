@@ -76,6 +76,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Lyrics no longer jump a pixel as a new line settles into place.
 - Comment, like and play counts write their fraction the way your language does, as in 2,7K in German.
 
+## [0.55.0-youtube-local.3] - 2026-12-19
+
+### Added
+
+- Switch YouTube channels and Google accounts without signing in again.
+- See releases from artists you follow on YouTube Music.
+- Keep artwork, lyrics and queue in a floating mini player.
+- Scale the entire interface, including icons.
+- Limit equalizer peaks to prevent clipping.
+- Move multiple songs together in playlists and the queue.
+
+### Changed
+
+- Find album details, credits and comments on redesigned song pages.
+- Search from the title bar and customize button positions.
+- Keep compact headers visible while scrolling.
+- Choose an account or local files on first launch.
+- This edition now ships in English only.
+
+### Fixed
+
+- Play Opus files at their intended volume.
+- Linux volume mixers remember Sonora's volume.
+- Display emoji on Fedora 43 and newer.
+- Keep complex scripts intact during synchronized lyrics.
+
 ## [0.53.0-youtube-local.2] - 2026-12-13
 
 ### Added
@@ -3259,6 +3285,7 @@ Initial release: a native Spotify client with playback, an interactive queue, th
 search, album, playlist, artist and song pages, context menus and adaptive theming.
 
 [unreleased]: https://github.com/sonorahq/sonora/compare/v0.53.0...HEAD
+[0.55.0-youtube-local.3]: https://github.com/xerosf/sonora/compare/0.53.0-youtube-local.2...0.55.0-youtube-local.3
 [0.53.0-youtube-local.2]: https://github.com/xerosf/sonora/compare/0.53.0-youtube-local.1...0.53.0-youtube-local.2
 [0.53.0-youtube-local.1]: https://github.com/xerosf/sonora/releases/tag/0.53.0-youtube-local.1
 [0.53.0]: https://github.com/sonorahq/sonora/compare/v0.52.0...v0.53.0

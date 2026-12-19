@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.53.0"
+version = "0.55.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/xerosf/sonora"
@@ -55,8 +55,8 @@ env_logger = "0.11"
 fastrand = "2.5"
 futures = "0.3"
 fluent-bundle = "0.16"
-gpui = { git = "https://github.com/sonorahq/gpui", rev = "2dec30604ae1f0bb135788f45348f152d5a59ae5" }
-gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "2dec30604ae1f0bb135788f45348f152d5a59ae5", features = [
+gpui = { git = "https://github.com/sonorahq/gpui", rev = "db57a0a9606b454484316940813be1b80ab10b35" }
+gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "db57a0a9606b454484316940813be1b80ab10b35", features = [
     "font-kit",
     "wayland",
     "x11",
@@ -200,6 +200,8 @@ sha2 = "0.11"
 souvlaki = "0.9"
 # `id3v2` lets the probe skip an ID3v2 tag, so an MP3 whose cover art outgrows the 1 MiB
 # probe window still opens.
+symphonia-adapter-libopus = "0.3"
+unicode-normalization = "0.1"
 symphonia = { version = "0.6.1", default-features = false, features = [
     "aac",
     "id3v2",
@@ -256,6 +258,10 @@ symphonia-format-riff = { git = "https://github.com/sonorahq/Symphonia", rev = "
 # RustAudio/rodio#920, which moves rodio to Symphonia 0.6, with its seeks fixed to keep the channel
 # order and to end the track when a seek lands past what the demuxer can reach.
 rodio = { git = "https://github.com/sonorahq/rodio", rev = "aae5ad20127b258f293c1a073d3692bfa81c52ac" }
+# cpal 0.18.2 plus RustAudio/cpal#1409, which lets the PulseAudio host name the application and
+# its streams instead of `cpal-pulseaudio-<pid>`, so Discord's screen share and volume mixers see
+# Sonora.
+cpal = { git = "https://github.com/sonorahq/cpal", rev = "a37ee787063ba91ba78d3c5edd54b5a1fc44036d" }
 
 [workspace.lints.clippy]
 redundant_clone = "warn"
